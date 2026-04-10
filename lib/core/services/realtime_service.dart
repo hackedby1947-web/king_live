@@ -1,0 +1,313 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../constants/api_constants.dart';
+import '../models/realtime_event.dart';
+
+class RealtimeService {
+  static const _pingInterval   = Duration(seconds: 20);
+  static const _reconnectDelay = Duration(seconds: 3);
+  static const _maxRetries     = 10;
+  static const _connectTimeout = Duration(seconds: 10);
+
+  final FlutterSecureStorage _storage;
+
+  WebSocketChannel? _channel;
+  StreamSubscription<dynamic>? _sub;
+  Timer? _pingTimer;
+  Timer? _reconnectTimer;
+
+  final _controller = StreamController<RealtimeEvent>.broadcast();
+
+  bool    _cleaning            = false;
+  bool    _isReconnect         = false; // false on first connect, true after // true during _cleanUp to suppress _onDone
+  bool    _intentionalDisconnect = false;
+  bool    _isConnected         = false;
+  int     _retryCount          = 0;
+  String? _currentRoomId;
+
+  RealtimeService({required FlutterSecureStorage storage})
+      : _storage = storage;
+
+  Stream<RealtimeEvent> get events      => _controller.stream;
+  bool                  get isConnected => _isConnected;
+
+  // ── Connect ────────────────────────────────────────────────────────────────
+
+  Future<void> connect() async {
+    await _cleanUp();
+
+    final token = await _storage.read(key: 'auth_token');
+    if (token == null) {
+      debugPrint('[WS] No token — skip connect');
+      return;
+    }
+
+    _intentionalDisconnect = false;
+    _cleaning              = false;
+
+    try {
+      final uri = Uri.parse('${ApiConstants.wsUrl}?token=$token');
+      debugPrint('[WS] Connecting → $uri');
+
+      _channel = WebSocketChannel.connect(uri);
+
+      // Wait for actual handshake
+      await _channel!.ready.timeout(
+        _connectTimeout,
+        onTimeout: () => throw TimeoutException('WS handshake timed out'),
+      );
+
+      _isConnected = true;
+      _retryCount  = 0;
+
+      _sub = _channel!.stream.listen(
+        _onMessage,
+        onError: _onError,
+        onDone:  _onDone,
+        cancelOnError: false,
+      );
+
+      _startPing();
+      _emit(RealtimeEvent.connected());
+      debugPrint('[WS] Connected ✓');
+
+      // Rejoin room after reconnect (not on fresh login connect)
+      if (_currentRoomId != null && _isReconnect) {
+        debugPrint('[WS] Rejoining room $_currentRoomId');
+        _sendRaw({'type': 'room.join', 'room_id': _currentRoomId});
+      }
+      _isReconnect = true; // next connect() call is a reconnect
+
+    } on TimeoutException catch (e) {
+      debugPrint('[WS] Timeout: $e');
+      _isConnected = false;
+      _scheduleReconnect();
+    } catch (e) {
+      debugPrint('[WS] Connect error: $e');
+      _isConnected = false;
+      _scheduleReconnect();
+    }
+  }
+
+  /// Called after login/register — always fresh connection, no room rejoin
+  Future<void> reconnectWithNewToken() async {
+    _retryCount    = 0;
+    _currentRoomId = null; // clear stale room from previous session
+    _isReconnect   = false; // this is a fresh login, not a reconnect
+    await connect();
+  }
+
+  void disconnect() {
+    _intentionalDisconnect = true;
+    _currentRoomId         = null;
+    _cleanUp();
+  }
+
+  // ── Room ───────────────────────────────────────────────────────────────────
+
+  void joinRoom(String roomId) {
+    _currentRoomId = roomId;
+    _send({'type': 'room.join', 'room_id': roomId});
+  }
+
+  void leaveRoom(String roomId) {
+    _send({'type': 'room.leave', 'room_id': roomId});
+    if (_currentRoomId == roomId) _currentRoomId = null;
+  }
+
+  // ── Chat ───────────────────────────────────────────────────────────────────
+
+  void sendChat(String roomId, String message) {
+    _send({'type': 'chat.message', 'room_id': roomId, 'message': message});
+  }
+
+  // ── Seats ──────────────────────────────────────────────────────────────────
+
+  void requestSeat(String roomId, int seatIndex) {
+    _send({'type': 'seat.request', 'room_id': roomId, 'seat_index': seatIndex});
+  }
+
+  void respondSeat(String roomId, String userId, bool accepted, int seatIndex) {
+    _send({
+      'type':       'seat.response',
+      'room_id':    roomId,
+      'user_id':    userId,
+      'accepted':   accepted,
+      'seat_index': seatIndex,
+    });
+  }
+
+  void leaveSeat(String roomId, int seatIndex) {
+    _send({'type': 'seat.leave', 'room_id': roomId, 'seat_index': seatIndex});
+  }
+
+  // ── Gifts ──────────────────────────────────────────────────────────────────
+
+  void sendGift(String roomId, int giftId, int targetUserId, int quantity) {
+    _send({
+      'type':           'gift.send',
+      'room_id':        roomId,
+      'gift_id':        giftId,
+      'target_user_id': targetUserId,
+      'quantity':       quantity,
+    });
+  }
+
+  // ── Video call ─────────────────────────────────────────────────────────────
+
+  void sendCallRequest(String roomId, String userId) {
+    _send({'type': 'call.request', 'room_id': roomId, 'user_id': userId});
+  }
+
+  void respondCallRequest(String roomId, String userId, bool accepted) {
+    _send({
+      'type':     'call.response',
+      'room_id':  roomId,
+      'user_id':  userId,
+      'accepted': accepted,
+    });
+  }
+
+  void leaveCall(String roomId) {
+    _send({'type': 'call.leave', 'room_id': roomId});
+  }
+
+  void kickFromCall(String roomId, String userId) {
+    _send({'type': 'call.kick', 'room_id': roomId, 'user_id': userId});
+  }
+
+  // ── PK ─────────────────────────────────────────────────────────────────────
+
+  void sendPkInvite(String targetRoomId) {
+    _send({'type': 'pk.invite', 'target_room_id': targetRoomId});
+  }
+
+  void respondPk(String pkSessionId, bool accepted) {
+    _send({
+      'type':          'pk.response',
+      'pk_session_id': pkSessionId,
+      'accepted':      accepted,
+    });
+  }
+
+  // ── Game ───────────────────────────────────────────────────────────────────
+
+  void sendGameEvent(String roomId, Map<String, dynamic> eventData) {
+    _send({'type': 'game.event', 'room_id': roomId, 'event_data': eventData});
+  }
+
+  // ── Moderation ─────────────────────────────────────────────────────────────
+
+  void kickUser(String roomId, String userId) {
+    _send({'type': 'mod.kick', 'room_id': roomId, 'user_id': userId});
+  }
+
+  void silenceUser(String roomId, String userId, int seconds) {
+    _send({
+      'type':     'mod.silence',
+      'room_id':  roomId,
+      'user_id':  userId,
+      'duration': seconds,
+    });
+  }
+
+  // ── Private ────────────────────────────────────────────────────────────────
+
+  void _onMessage(dynamic raw) {
+    try {
+      final data = jsonDecode(raw as String) as Map<String, dynamic>;
+      final type = data['type'] as String? ?? 'unknown';
+      debugPrint('[WS] ← $type');
+      // Don't re-emit 'connected' from server — we emit it ourselves after handshake
+      if (type == 'connected') return;
+      _emit(RealtimeEvent.fromJson(data));
+    } catch (e) {
+      debugPrint('[WS] Parse error: $e  raw=$raw');
+    }
+  }
+
+  void _onError(dynamic error) {
+    if (_cleaning) return;
+    debugPrint('[WS] Error: $error');
+    _isConnected = false;
+    _emit(RealtimeEvent.error(error.toString()));
+    if (!_intentionalDisconnect) _scheduleReconnect();
+  }
+
+  void _onDone() {
+    if (_cleaning) return; // ignore close triggered by our own _cleanUp
+    debugPrint('[WS] Connection closed by server');
+    _isConnected = false;
+    _emit(RealtimeEvent.disconnected());
+    if (!_intentionalDisconnect) _scheduleReconnect();
+  }
+
+  void _scheduleReconnect() {
+    if (_intentionalDisconnect) return;
+    if (_retryCount >= _maxRetries) {
+      debugPrint('[WS] Max retries — giving up');
+      return;
+    }
+    _retryCount++;
+    final delay = _reconnectDelay * _retryCount;
+    debugPrint('[WS] Retry $_retryCount in ${delay.inSeconds}s');
+    _reconnectTimer = Timer(delay, connect);
+  }
+
+  void _startPing() {
+    _pingTimer?.cancel();
+    _pingTimer = Timer.periodic(_pingInterval, (_) {
+      if (_isConnected) _sendRaw({'type': 'ping'});
+    });
+  }
+
+  void _send(Map<String, dynamic> data) {
+    if (!_isConnected || _channel == null) {
+      debugPrint('[WS] DROP (disconnected): ${data['type']}');
+      return;
+    }
+    _sendRaw(data);
+  }
+
+  void _sendRaw(Map<String, dynamic> data) {
+    try {
+      _channel?.sink.add(jsonEncode(data));
+      debugPrint('[WS] → ${data['type']}');
+    } catch (e) {
+      debugPrint('[WS] Send error: $e');
+    }
+  }
+
+  void _emit(RealtimeEvent event) {
+    if (!_controller.isClosed) _controller.add(event);
+  }
+
+  Future<void> _cleanUp() async {
+    _cleaning = true;
+    _pingTimer?.cancel();
+    _reconnectTimer?.cancel();
+    _pingTimer      = null;
+    _reconnectTimer = null;
+    _isConnected    = false;
+
+    final sub = _sub;
+    final ch  = _channel;
+    _sub     = null;
+    _channel = null;
+
+    try { await sub?.cancel(); } catch (_) {}
+    try { await ch?.sink.close(); } catch (_) {}
+
+    _cleaning = false;
+  }
+
+  void dispose() {
+    disconnect();
+    _controller.close();
+  }
+}

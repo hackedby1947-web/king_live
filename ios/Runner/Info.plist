@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>King Live</string>
+    <key>CFBundleDisplayName</key>
+    <string>King Live</string>
+    <key>CFBundleIdentifier</key>
+    <string>app.kinglive</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSRequiresIPhoneOS</key>
+    <true/>
+    <key>UILaunchStoryboardName</key>
+    <string>LaunchScreen</string>
+    <key>UIMainStoryboardFile</key>
+    <string>Main</string>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationPortraitUpsideDown</string>
+    </array>
+    <key>UISupportedInterfaceOrientations~ipad</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationPortraitUpsideDown</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+
+    <!-- Camera & Microphone (Agora + image_picker) -->
+    <key>NSCameraUsageDescription</key>
+    <string>King Live needs camera access for live streaming and profile photos.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>King Live needs microphone access for live streaming.</string>
+
+    <!-- Photo Library (image_picker) -->
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>King Live needs photo library access to set your profile picture and cover photo.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>King Live needs access to save photos.</string>
+
+    <!-- Bluetooth (Agora audio routing) -->
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>King Live uses Bluetooth for audio device routing.</string>
+    <key>NSBluetoothPeripheralUsageDescription</key>
+    <string>King Live uses Bluetooth for audio device routing.</string>
+
+    <!-- Network security -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <false/>
+        <key>NSAllowsArbitraryLoadsInWebContent</key>
+        <true/>
+    </dict>
+
+    <key>io.flutter.embedded_views_preview</key>
+    <true/>
+    <key>CADisableMinimumFrameDurationOnPhone</key>
+    <true/>
+    <key>UIApplicationSupportsIndirectInputEvents</key>
+    <true/>
+</dict>
+</plist>

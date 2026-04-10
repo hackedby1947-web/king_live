@@ -1,0 +1,539 @@
+import 'dart:async';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../core/api/gift_api.dart';
+import '../../../core/api/room_api.dart';
+import '../../../core/models/ban_info.dart';
+import '../../../core/models/chat_message.dart';
+import '../../../core/models/gift.dart';
+import '../../../core/models/gift_animation.dart';
+import '../../../core/models/pk_session.dart';
+import '../../../core/models/realtime_event.dart';
+import '../../../core/models/room_seat.dart';
+import '../../../core/services/agora_service.dart';
+import '../../../core/services/beauty_service.dart';
+import '../../../core/services/realtime_service.dart';
+
+part 'live_room_event.dart';
+part 'live_room_state.dart';
+
+class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
+  final RealtimeService _realtime;
+  final RoomApi         _roomApi;
+  final GiftApi         _giftApi;
+  final AgoraService    _agora;
+
+  final BeautyService _beauty = BeautyService();
+
+  // Public getters — screen uses these
+  AgoraService    get agora    => _agora;
+  BeautyService   get beauty   => _beauty;
+  RealtimeService get realtime => _realtime;
+
+  StreamSubscription<RealtimeEvent>? _eventSub;
+  Timer? _heartbeatTimer;
+
+  LiveRoomBloc({
+    required RealtimeService realtime,
+    required RoomApi         roomApi,
+    required GiftApi         giftApi,
+    required AgoraService    agora,
+  })  : _realtime = realtime,
+        _roomApi  = roomApi,
+        _giftApi  = giftApi,
+        _agora    = agora,
+        super(const LiveRoomState()) {
+    on<JoinRoomEvent>(_onJoin);
+    on<LeaveRoomEvent>(_onLeave);
+    on<AgoraJoinedEvent>(_onAgoraJoined);
+    on<AgoraRemoteUserJoinedEvent>(_onRemoteJoined);
+    on<AgoraRemoteUserLeftEvent>(_onRemoteLeft);
+    on<RealtimeEventReceived>(_onRealtime);
+    on<SendChatEvent>(_onSendChat);
+    on<SendGiftEvent>(_onSendGift);
+    on<SeatTapEvent>(_onSeatTap);
+    on<SeatRequestApproveEvent>(_onSeatApprove);
+    on<GiftAnimationDoneEvent>(_onGiftDone);
+    on<ToggleMuteEvent>(_onToggleMute);
+    on<OpenBeautyPanelEvent>((_,__) {});
+    on<RequestCallJoinEvent>(_onRequestCall);
+    on<RespondCallRequestEvent>(_onRespondCall);
+    on<LeaveCallEvent>(_onLeaveCall);
+    on<KickFromCallEvent>(_onKickFromCall);
+    on<CallToggleCameraEvent>(_onCallToggleCamera);
+    on<CallToggleMuteEvent>(_onCallToggleMute);
+    on<StartPkSearchEvent>(_onStartPk);
+    on<FollowHostEvent>(_onFollowHost);
+    on<ToggleCameraEvent>(_onToggleCamera);
+    on<SwitchCameraEvent>(_onSwitchCamera);
+  }
+
+  // ── Join ──────────────────────────────────────────────────────────────────
+
+  Future<void> _onJoin(JoinRoomEvent e, Emitter<LiveRoomState> emit) async {
+    emit(state.copyWith(
+      isLoading: true,
+      roomId:    e.roomId,
+      isHost:    e.isHost,
+    ));
+
+    // Subscribe to WS events BEFORE joining room
+    // so we don't miss the immediate room.state response
+    _eventSub = _realtime.events.listen(
+      (ev) => add(RealtimeEventReceived(ev)),
+    );
+
+    // If WS is not connected yet, wait for the connected event first
+    if (!_realtime.isConnected) {
+      await _realtime.events
+          .where((ev) => ev.type == 'connected')
+          .first
+          .timeout(
+            const Duration(seconds: 8),
+            onTimeout: () => RealtimeEvent.error('WS timeout'),
+          );
+    }
+
+    _realtime.joinRoom(e.roomId);
+
+    // Host sends heartbeat every 30s so server knows stream is alive
+    if (e.isHost) {
+      _roomApi.heartbeat(e.roomId); // immediate first heartbeat
+      _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+        _roomApi.heartbeat(e.roomId);
+      });
+    }
+
+    try {
+      final roomData = await _roomApi.getRoom(e.roomId);
+      final gifts    = await _giftApi.getGifts();
+      final roomJson = roomData['room'] as Map<String, dynamic>;
+      final type     = _parseType(roomJson['type'] as String? ?? 'video');
+      final seats    = List.generate(
+        roomJson['seat_count'] as int? ?? 8,
+        RoomSeat.empty,
+      );
+
+      // Use pre-fetched token (host) or token from API (viewer)
+      final token   = e.agoraToken ?? roomData['agora_token'] as String?;
+      final channel = e.channelId  ?? roomJson['agora_channel_id'] as String?;
+      final uid     = int.tryParse(roomData['current_user_id'].toString()) ?? 0;
+      final hostUid = (roomJson['host'] as Map<String, dynamic>?)?['id'] as int?;
+
+      emit(state.copyWith(
+        isLoading:       false,
+        roomType:        type,
+        host:            roomJson['host'] as Map<String, dynamic>?,
+        channelId:       channel,
+        agoraToken:      token,
+        hostUid:         hostUid,
+        availableGifts:  gifts,
+        seats:           seats,
+        currentUserId:       roomData['current_user_id'].toString(),
+        isFollowingHost:     roomData['is_following'] as bool? ?? false,
+        currentUsername:     roomData['current_username']  as String? ?? '',
+        currentUserAvatar:   roomData['current_user_avatar'] as String?,
+        userCoinBalance:     roomData['user_coin_balance']   as int?    ?? 0,
+      ));
+
+      // Init Agora
+      final isVideo = type == RoomType.video;
+      await _agora.initialize(isVideo: isVideo);
+
+      _agora.onJoinedChannel = () => add(AgoraJoinedEvent());
+      _agora.onUserJoined    = (u) => add(AgoraRemoteUserJoinedEvent(u));
+      _agora.onUserOffline   = (u) => add(AgoraRemoteUserLeftEvent(u));
+
+      if (token != null && channel != null) {
+        await _agora.joinChannel(
+          token:     token,
+          channelId: channel,
+          uid:       uid,
+          isHost:    e.isHost,
+        );
+      }
+    } catch (_) {
+      emit(state.copyWith(isLoading: false));
+    }
+  }
+
+  // ── Leave ─────────────────────────────────────────────────────────────────
+
+  Future<void> _onLeave(LeaveRoomEvent e, Emitter<LiveRoomState> emit) async {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    _realtime.leaveRoom(e.roomId);
+    _eventSub?.cancel();
+    await _agora.dispose();
+  }
+
+  // ── Agora callbacks ───────────────────────────────────────────────────────
+
+  void _onAgoraJoined(AgoraJoinedEvent e, Emitter<LiveRoomState> emit) {
+    emit(state.copyWith(agoraJoined: true));
+  }
+
+  void _onRemoteJoined(AgoraRemoteUserJoinedEvent e, Emitter<LiveRoomState> emit) {
+    // For video: set remote host uid; for audio: add to list
+    if (state.roomType == RoomType.video) {
+      emit(state.copyWith(remoteHostUid: e.uid));
+    } else {
+      final uids = List<int>.from(state.remoteAudioUids)..add(e.uid);
+      emit(state.copyWith(remoteAudioUids: uids));
+    }
+  }
+
+  void _onRemoteLeft(AgoraRemoteUserLeftEvent e, Emitter<LiveRoomState> emit) {
+    if (state.remoteHostUid == e.uid) {
+      emit(state.copyWith(remoteHostUid: null));
+    }
+    final uids = List<int>.from(state.remoteAudioUids)..remove(e.uid);
+    emit(state.copyWith(remoteAudioUids: uids));
+  }
+
+  // ── Realtime events ───────────────────────────────────────────────────────
+
+  void _onRealtime(RealtimeEventReceived e, Emitter<LiveRoomState> emit) {
+    final ev = e.event;
+    switch (ev.type) {
+      case 'chat.message':
+        final incoming = ChatMessage.fromJson(ev.data);
+        final existing = List<ChatMessage>.from(state.chatMessages);
+
+        // Remove matching local echo (same userId + text, within 5s)
+        // so the server version replaces it with proper server id/ts
+        existing.removeWhere((m) =>
+            m.id.startsWith('local_') &&
+            m.userId  == incoming.userId &&
+            m.text    == incoming.text &&
+            DateTime.now().difference(m.createdAt).inSeconds < 5);
+
+        existing.add(incoming);
+        if (existing.length > 200) existing.removeAt(0);
+        emit(state.copyWith(chatMessages: existing));
+
+      case 'gift.animation':
+        emit(state.copyWith(activeGift: GiftAnimation.fromJson(ev.data)));
+
+      case 'user.joined':
+        emit(state.copyWith(viewerCount: state.viewerCount + 1));
+
+      case 'user.left':
+        final c = state.viewerCount - 1;
+        emit(state.copyWith(viewerCount: c < 0 ? 0 : c));
+
+      case 'seat.request':
+        // Host receives incoming seat request
+        emit(state.copyWith(
+          pendingSeatRequest: SeatRequest(
+            userId:    ev.data['user_id'].toString(),
+            username:  ev.data['username'] as String? ?? '',
+            avatarUrl: ev.data['avatar']   as String?,
+            seatIndex: ev.data['seat_index'] as int? ?? 0,
+          ),
+        ));
+
+      case 'seat.assigned':
+        _updateSeat(ev.data, emit);
+
+      case 'seat.vacated':
+        _clearSeat(ev.data, emit);
+
+      case 'seat.response':
+        // Viewer got approved — promote to broadcaster
+        if (ev.data['accepted'] == true) {
+          _agora.setClientRole(true);
+        }
+
+      case 'pk.started':
+        emit(state.copyWith(pkSession: PkSession.fromJson(ev.data)));
+
+      case 'pk.scores':
+        if (state.pkSession != null) {
+          final sc = ev.data['scores'] as Map<String, dynamic>?;
+          if (sc != null) {
+            emit(state.copyWith(
+              pkSession: state.pkSession!.copyWith(
+                scoreA: sc[state.pkSession!.roomAId] as int?
+                    ?? state.pkSession!.scoreA,
+                scoreB: sc[state.pkSession!.roomBId] as int?
+                    ?? state.pkSession!.scoreB,
+              ),
+            ));
+          }
+        }
+
+      case 'pk.ended':
+        emit(state.copyWith(clearPk: true));
+
+      case 'call.request':
+        // Host receives call join request from viewer
+        if (state.isHost) {
+          emit(state.copyWith(
+            pendingCallRequest: CallRequest(
+              userId:    ev.data['user_id'].toString(),
+              username:  ev.data['username'] as String? ?? '',
+              avatarUrl: ev.data['avatar']   as String?,
+            ),
+          ));
+        }
+
+      case 'call.joined':
+        // A new co-broadcaster joined the call
+        final newParticipant = CallParticipant(
+          uid:      ev.data['agora_uid'] as int?   ?? 0,
+          userId:   ev.data['user_id'].toString(),
+          username: ev.data['username'] as String? ?? '',
+          avatarUrl: ev.data['avatar'] as String?,
+        );
+        final participants = List<CallParticipant>.from(state.callParticipants);
+        if (!participants.any((p) => p.userId == newParticipant.userId)) {
+          participants.add(newParticipant);
+        }
+        emit(state.copyWith(callParticipants: participants));
+
+      case 'call.left':
+      case 'call.kicked':
+        // Someone left or was kicked from the call
+        final leftUserId = ev.data['user_id'].toString();
+        final updated = state.callParticipants
+            .where((p) => p.userId != leftUserId)
+            .toList();
+        final meShouldLeave = leftUserId == state.currentUserId;
+        emit(state.copyWith(
+          callParticipants: updated,
+          isMeInCall: meShouldLeave ? false : state.isMeInCall,
+        ));
+        // If we were kicked, demote back to audience
+        if (meShouldLeave) {
+          Future.microtask(() async {
+            await _agora.setClientRole(false);
+            await _agora.stopVideoPreview();
+          });
+        }
+
+      case 'call.accepted':
+        // Our call join was accepted — promote to Agora broadcaster
+        emit(state.copyWith(isMeInCall: true, callRequestPending: false));
+        // Schedule async Agora promotion after emit
+        Future.microtask(() async {
+          await _agora.setClientRole(true);
+          await _agora.startVideoPreview(); // start sending video
+        });
+
+      case 'call.rejected':
+        emit(state.copyWith(
+          callRequestPending: false,
+          callFeedback: 'rejected',
+        ));
+
+      case 'call.full':
+        emit(state.copyWith(
+          callRequestPending: false,
+          callFeedback: 'full',
+        ));
+
+      case 'room.ended':
+        // Host ended the stream — force all viewers out
+        emit(state.copyWith(isBanned: true,
+            banInfo: const BanInfo(reason: 'Stream has ended.')));
+
+      case 'mod.kicked':
+      case 'banned':
+        emit(state.copyWith(
+          isBanned: true,
+          banInfo:  BanInfo.fromJson(ev.data),
+        ));
+
+      case 'room.state':
+        final vc = ev.data['viewer_count'] as int?;
+        // Load recent chat history when joining
+        final rawChat = ev.data['recent_chat'] as List?;
+        if (rawChat != null && rawChat.isNotEmpty) {
+          final history = rawChat
+              .whereType<Map<String, dynamic>>()
+              .map(ChatMessage.fromJson)
+              .toList();
+          emit(state.copyWith(
+            chatMessages: history,
+            viewerCount:  vc ?? state.viewerCount,
+          ));
+        } else if (vc != null) {
+          emit(state.copyWith(viewerCount: vc));
+        }
+    }
+  }
+
+  // ── Chat / Gift ───────────────────────────────────────────────────────────
+
+  void _onSendChat(SendChatEvent e, Emitter<LiveRoomState> emit) {
+    // Send to server
+    _realtime.sendChat(e.roomId, e.message);
+
+    // Optimistic local echo — sender sees their message immediately
+    // The server will also broadcast it back, but we deduplicate by ts
+    // If server broadcast arrives, it replaces nothing (same content)
+    final echo = ChatMessage(
+      id:        'local_${DateTime.now().millisecondsSinceEpoch}',
+      userId:    state.currentUserId,
+      username:  state.currentUsername.isNotEmpty
+                     ? state.currentUsername
+                     : 'You',
+      avatarUrl: state.currentUserAvatar,
+      text:      e.message,
+      userLevel: 1,
+      createdAt: DateTime.now(),
+    );
+    final msgs = List<ChatMessage>.from(state.chatMessages)..add(echo);
+    if (msgs.length > 200) msgs.removeAt(0);
+    emit(state.copyWith(chatMessages: msgs));
+  }
+
+  void _onSendGift(SendGiftEvent e, Emitter<LiveRoomState> emit) {
+    _realtime.sendGift(e.roomId, e.giftId, e.targetUserId, e.quantity);
+  }
+
+  // ── Seats ─────────────────────────────────────────────────────────────────
+
+  void _onSeatTap(SeatTapEvent e, Emitter<LiveRoomState> emit) {
+    if (e.seatIndex >= state.seats.length) return;
+    final seat = state.seats[e.seatIndex];
+    if (seat.isLocked) return;
+
+    if (seat.userId == state.currentUserId) {
+      _realtime.leaveSeat(state.roomId, e.seatIndex);
+      _agora.setClientRole(false);
+    } else if (seat.userId == null) {
+      _realtime.requestSeat(state.roomId, e.seatIndex);
+    }
+  }
+
+  void _onSeatApprove(SeatRequestApproveEvent e, Emitter<LiveRoomState> emit) {
+    _realtime.respondSeat(
+        state.roomId, e.userId, e.accepted, e.seatIndex);
+    emit(state.copyWith(clearSeatRequest: true));
+  }
+
+  void _onGiftDone(GiftAnimationDoneEvent e, Emitter<LiveRoomState> emit) {
+    emit(state.copyWith(clearGift: true));
+  }
+
+  // ── Controls ──────────────────────────────────────────────────────────────
+
+  Future<void> _onToggleMute(
+      ToggleMuteEvent e, Emitter<LiveRoomState> emit) async {
+    final muted = !state.isMuted;
+    await _agora.muteLocalAudio(muted);
+    emit(state.copyWith(isMuted: muted));
+  }
+
+  Future<void> _onToggleCamera(
+      ToggleCameraEvent e, Emitter<LiveRoomState> emit) async {
+    final off = !state.isCameraOff;
+    await _agora.muteLocalVideo(off);
+    emit(state.copyWith(isCameraOff: off));
+  }
+
+  Future<void> _onSwitchCamera(
+      SwitchCameraEvent e, Emitter<LiveRoomState> emit) async {
+    await _agora.switchCamera();
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+
+  void _updateSeat(Map<String, dynamic> data, Emitter<LiveRoomState> emit) {
+    final idx = data['seat_index'] as int?;
+    if (idx == null || idx >= state.seats.length) return;
+    final seats = List<RoomSeat>.from(state.seats);
+    seats[idx] = seats[idx].copyWith(
+      userId:    data['user_id']?.toString(),
+      username:  data['username']  as String?,
+      avatarUrl: data['avatar']    as String?,
+    );
+    emit(state.copyWith(seats: seats));
+  }
+
+  void _clearSeat(Map<String, dynamic> data, Emitter<LiveRoomState> emit) {
+    final idx = data['seat_index'] as int?;
+    if (idx == null || idx >= state.seats.length) return;
+    final seats = List<RoomSeat>.from(state.seats);
+    seats[idx]  = RoomSeat.empty(idx);
+    emit(state.copyWith(seats: seats));
+  }
+
+  RoomType _parseType(String type) => switch (type) {
+        'audio'       => RoomType.audio,
+        'audio_board' => RoomType.audioBoard,
+        _             => RoomType.video,
+      };
+
+  // ── Call handlers ────────────────────────────────────────────────────────
+
+  void _onRequestCall(RequestCallJoinEvent e, Emitter<LiveRoomState> emit) {
+    if (state.callParticipants.length >= 3) return;
+    _realtime.sendCallRequest(state.roomId, state.currentUserId);
+    emit(state.copyWith(callRequestPending: true));
+  }
+
+  void _onRespondCall(RespondCallRequestEvent e, Emitter<LiveRoomState> emit) {
+    _realtime.respondCallRequest(state.roomId, e.userId, e.accepted);
+    emit(state.copyWith(clearCallRequest: true));
+  }
+
+  Future<void> _onLeaveCall(LeaveCallEvent e, Emitter<LiveRoomState> emit) async {
+    _realtime.leaveCall(state.roomId);
+    await _agora.setClientRole(false);
+    await _agora.stopVideoPreview();
+    emit(state.copyWith(isMeInCall: false));
+  }
+
+  void _onKickFromCall(KickFromCallEvent e, Emitter<LiveRoomState> emit) {
+    _realtime.kickFromCall(state.roomId, e.userId);
+  }
+
+  Future<void> _onCallToggleCamera(
+      CallToggleCameraEvent e, Emitter<LiveRoomState> emit) async {
+    final off = !state.isCameraOff;
+    await _agora.muteLocalVideo(off);
+    emit(state.copyWith(isCameraOff: off));
+  }
+
+  Future<void> _onCallToggleMute(
+      CallToggleMuteEvent e, Emitter<LiveRoomState> emit) async {
+    final muted = !state.isMuted;
+    await _agora.muteLocalAudio(muted);
+    emit(state.copyWith(isMuted: muted));
+  }
+
+  // ── PK & Follow ──────────────────────────────────────────────────────────
+
+  void _onStartPk(StartPkSearchEvent e, Emitter<LiveRoomState> emit) {
+    // Send PK invite broadcast — opens PK search dialog
+    // For now broadcast to room that host is looking for PK
+    _realtime.sendPkInvite(state.roomId);
+  }
+
+  Future<void> _onFollowHost(FollowHostEvent e, Emitter<LiveRoomState> emit) async {
+    final wasFollowing = state.isFollowingHost;
+    emit(state.copyWith(isFollowingHost: !wasFollowing));
+    try {
+      final hostId = state.hostUid?.toString() ?? '';
+      if (hostId.isEmpty) return;
+      if (wasFollowing) {
+        await _roomApi.unfollowUser(hostId);
+      } else {
+        await _roomApi.followUser(hostId);
+      }
+    } catch (_) {
+      emit(state.copyWith(isFollowingHost: wasFollowing)); // rollback
+    }
+  }
+
+  @override
+  Future<void> close() {
+    _heartbeatTimer?.cancel();
+    _eventSub?.cancel();
+    _agora.dispose();
+    return super.close();
+  }
+}

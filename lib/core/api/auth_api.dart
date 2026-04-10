@@ -1,0 +1,94 @@
+import '../models/app_user.dart';
+import 'api_client.dart';
+
+class AuthResult {
+  final AppUser user;
+  final String  token;
+  const AuthResult({required this.user, required this.token});
+}
+
+class AuthApi {
+  final ApiClient _client;
+  AuthApi({required ApiClient client}) : _client = client;
+
+  // ── Auth ──────────────────────────────────────────────────────────────────
+
+  Future<AuthResult> login({
+    required String email,
+    required String password,
+  }) async {
+    final res = await _client.post(
+      '/auth/login',
+      data: {'email': email, 'password': password},
+    ) as Map<String, dynamic>;
+    return AuthResult(
+      user:  AppUser.fromJson(res['user'] as Map<String, dynamic>),
+      token: res['token'] as String,
+    );
+  }
+
+  Future<AuthResult> register({
+    required String username,
+    required String email,
+    required String password,
+  }) async {
+    final res = await _client.post(
+      '/auth/register',
+      data: {'username': username, 'email': email, 'password': password},
+    ) as Map<String, dynamic>;
+    return AuthResult(
+      user:  AppUser.fromJson(res['user'] as Map<String, dynamic>),
+      token: res['token'] as String,
+    );
+  }
+
+  Future<void> sendOtp(String phone) async {
+    await _client.post('/auth/otp/send', data: {'phone': phone});
+  }
+
+  Future<AuthResult> verifyOtp({
+    required String phone,
+    required String code,
+  }) async {
+    final res = await _client.post(
+      '/auth/otp/verify',
+      data: {'phone': phone, 'code': code},
+    ) as Map<String, dynamic>;
+    return AuthResult(
+      user:  AppUser.fromJson(res['user'] as Map<String, dynamic>),
+      token: res['token'] as String,
+    );
+  }
+
+  Future<AppUser> me() async {
+    final res = await _client.get('/auth/me') as Map<String, dynamic>;
+    return AppUser.fromJson(res);
+  }
+
+  Future<void> logout() => _client.post('/auth/logout');
+
+  // ── Profile ───────────────────────────────────────────────────────────────
+
+  Future<AppUser> getUser(String userId) async {
+    final res = await _client.get('/users/$userId') as Map<String, dynamic>;
+    return AppUser.fromJson(res);
+  }
+
+  Future<AppUser> updateProfile(Map<String, dynamic> data) async {
+    final res = await _client.put('/auth/profile', data: data)
+        as Map<String, dynamic>;
+    return AppUser.fromJson(res);
+  }
+
+  Future<void> followUser(String userId) async {
+    await _client.post('/users/$userId/follow');
+  }
+
+  Future<void> unfollowUser(String userId) async {
+    await _client.delete('/users/$userId/follow');
+  }
+
+  Future<void> updateDeviceToken(String token) async {
+    await _client.post('/auth/device-token', data: {'device_token': token});
+  }
+}

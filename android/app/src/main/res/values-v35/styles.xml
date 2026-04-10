@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- On Android 15 (API 35) keep both fixes active:
+         - windowFullscreen hides the status bar (works on all API levels)
+         - windowOptOutEdgeToEdgeEnforcement is the API-35 opt-out as a fallback -->
+    <style name="UCropTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

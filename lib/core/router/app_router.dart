@@ -1,0 +1,129 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+
+import '../di/injection.dart';
+import '../../features/auth/bloc/auth_bloc.dart';
+import '../../features/auth/screens/login_screen.dart';
+import '../../features/auth/screens/register_screen.dart';
+import '../../features/game/game_screen.dart';
+import '../../features/go_live/bloc/go_live_bloc.dart';
+import '../../features/go_live/screens/go_live_setup_screen.dart';
+import '../../features/home/bloc/home_bloc.dart';
+import '../../features/home/screens/home_screen.dart';
+import '../../features/live_room/bloc/live_room_bloc.dart';
+import '../../features/live_room/screens/live_room_screen.dart';
+import '../../features/profile/bloc/profile_bloc.dart';
+import '../../features/profile/screens/profile_screen.dart';
+import '../../features/splash/splash_screen.dart';
+import '../../features/wallet/wallet_screen.dart';
+
+class AppRouter {
+  AppRouter._();
+
+  static final _key = GlobalKey<NavigatorState>();
+
+  static final router = GoRouter(
+    navigatorKey:    _key,
+    initialLocation: '/',
+    redirect: (context, state) {
+      // Let splash always run first
+      if (state.matchedLocation == '/') return null;
+      // If navigating to auth but already logged in, go home
+      if (state.matchedLocation == '/auth' ||
+          state.matchedLocation == '/register') {
+        try {
+          final authBloc = context.read<AuthBloc>();
+          if (authBloc.state is AuthAuthenticated) return '/home';
+        } catch (_) {}
+      }
+      return null;
+    },
+    routes: [
+
+      GoRoute(
+        path:    '/',
+        builder: (_, __) => const SplashScreen(),
+      ),
+
+      GoRoute(
+        path:    '/auth',
+        builder: (_, __) => BlocProvider(
+          create: (_) => getIt<AuthBloc>(),
+          child:  const LoginScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path:    '/register',
+        builder: (_, __) => BlocProvider(
+          create: (_) => getIt<AuthBloc>(),
+          child:  const RegisterScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path:    '/home',
+        builder: (_, __) => BlocProvider(
+          create: (_) => getIt<HomeBloc>()..add(LoadHomeEvent()),
+          child:  const HomeScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path:    '/go-live',
+        builder: (_, __) => BlocProvider(
+          create: (_) => getIt<GoLiveBloc>(),
+          child:  const GoLiveSetupScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: '/live/:roomId',
+        builder: (_, state) {
+          final roomId  = state.pathParameters['roomId']!;
+          final isHost  = state.uri.queryParameters['host']    == 'true';
+          final token   = state.uri.queryParameters['token'];
+          final channel = state.uri.queryParameters['channel'];
+
+          return BlocProvider(
+            // getIt<LiveRoomBloc>() creates a fresh AgoraService inside it
+            create: (_) => getIt<LiveRoomBloc>(),
+            child: LiveRoomScreen(
+              roomId:           roomId,
+              isHost:           isHost,
+              preloadToken:     token,
+              preloadChannelId: channel,
+            ),
+          );
+        },
+      ),
+
+      GoRoute(
+        path: '/game',
+        builder: (_, state) => GameScreen(
+          gameId:  state.uri.queryParameters['gameId']  ?? '',
+          roomId:  state.uri.queryParameters['roomId']  ?? '',
+          gameUrl: state.uri.queryParameters['url']     ?? '',
+        ),
+      ),
+
+      GoRoute(
+        path: '/profile/:userId',
+        builder: (_, state) {
+          final userId = state.pathParameters['userId']!;
+          return BlocProvider(
+            create: (_) => getIt.get<ProfileBloc>(param1: userId)
+              ..add(LoadProfileEvent(userId)),
+            child: ProfileScreen(userId: userId),
+          );
+        },
+      ),
+
+      GoRoute(
+        path:    '/wallet',
+        builder: (_, __) => const WalletScreen(),
+      ),
+    ],
+  );
+}

@@ -1,0 +1,1137 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+
+import '../bloc/live_room_bloc.dart';
+import '../../../core/services/agora_service.dart';
+import '../widgets/audio_seat_board.dart';
+import '../widgets/chat_overlay.dart';
+import '../widgets/gift_animation_layer.dart';
+import '../widgets/gift_panel.dart';
+import '../widgets/live_controls.dart';
+import '../widgets/pk_battle_bar.dart';
+import '../widgets/seat_request_dialog.dart';
+import '../widgets/beauty_panel.dart';
+import '../widgets/call_participants_overlay.dart';
+import '../widgets/video_layer.dart';
+
+class LiveRoomScreen extends StatefulWidget {
+  final String  roomId;
+  final bool    isHost;
+  final String? preloadToken;
+  final String? preloadChannelId;
+
+  const LiveRoomScreen({
+    super.key,
+    required this.roomId,
+    required this.isHost,
+    this.preloadToken,
+    this.preloadChannelId,
+  });
+
+  @override
+  State<LiveRoomScreen> createState() => _LiveRoomScreenState();
+}
+
+class _LiveRoomScreenState extends State<LiveRoomScreen>
+    with WidgetsBindingObserver {
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    WidgetsBinding.instance.addObserver(this);
+
+    // Join room — BLoC owns the AgoraService instance
+    context.read<LiveRoomBloc>().add(JoinRoomEvent(
+          widget.roomId,
+          widget.isHost,
+          agoraToken: widget.preloadToken,
+          channelId:  widget.preloadChannelId,
+        ));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    context.read<LiveRoomBloc>().add(LeaveRoomEvent(widget.roomId));
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Pause/resume video when app goes to background
+    final bloc = context.read<LiveRoomBloc>();
+    if (state == AppLifecycleState.paused) {
+      bloc.add(ToggleCameraEvent()); // mute camera in background
+    } else if (state == AppLifecycleState.resumed) {
+      // Re-enable if they had camera on
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocConsumer<LiveRoomBloc, LiveRoomState>(
+      listenWhen: (p, c) =>
+          p.pendingSeatRequest != c.pendingSeatRequest ||
+          p.isBanned           != c.isBanned ||
+          p.callParticipants    != c.callParticipants ||
+          p.pendingCallRequest  != c.pendingCallRequest ||
+          p.callRequestPending  != c.callRequestPending ||
+          p.callFeedback        != c.callFeedback,
+      listener: (ctx, state) {
+        // Seat request popup for host
+        final seatReq = state.pendingSeatRequest;
+        if (seatReq != null && state.isHost) {
+          showDialog(
+            context:      ctx,
+            barrierColor: Colors.black54,
+            builder: (_) => BlocProvider.value(
+              value: ctx.read<LiveRoomBloc>(),
+              child: Center(
+                child: SeatRequestDialog(request: seatReq),
+              ),
+            ),
+          );
+        }
+        // Banned or kicked
+        if (state.isBanned && !state.isHost) {
+          final reason = state.banInfo?.reason ?? '';
+          final isEnded = reason == 'Stream has ended.';
+          if (isEnded) {
+            // Show stream ended dialog
+            showDialog(
+              context: ctx,
+              barrierDismissible: false,
+              builder: (_) => AlertDialog(
+                backgroundColor: const Color(0xFF1A0A2E),
+                title: const Text('Stream Ended',
+                    style: TextStyle(color: Colors.white)),
+                content: const Text('The host has ended the stream.',
+                    style: TextStyle(color: Colors.white60)),
+                actions: [
+                  ElevatedButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      context.go('/home');
+                    },
+                    child: const Text('Go Back'),
+                  ),
+                ],
+              ),
+            );
+          } else {
+            // Kicked — just leave
+            context.go('/home');
+          }
+        }
+
+        // Call rejected / full feedback for viewer
+        if (state.callFeedback != null) {
+          final msg = state.callFeedback == 'rejected'
+              ? 'Your call request was declined by the host'
+              : 'The call is full — maximum 3 participants';
+          ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+            content: Row(
+              children: [
+                Icon(
+                  state.callFeedback == 'rejected'
+                      ? Icons.cancel_outlined
+                      : Icons.group_off,
+                  color: Colors.white,
+                  size:  18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(msg,
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 13)),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFFE74C3C),
+            behavior:        SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10)),
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 100),
+            duration: const Duration(seconds: 3),
+          ));
+          // Clear the feedback so it doesn't show again
+          ctx.read<LiveRoomBloc>().emit(
+              ctx.read<LiveRoomBloc>().state
+                  .copyWith(clearCallFeedback: true));
+        }
+
+        // Call request dialog for host
+        final callReq = state.pendingCallRequest;
+        if (callReq != null && state.isHost &&
+            state.roomType == RoomType.video) {
+          showDialog(
+            context:      ctx,
+            barrierColor: Colors.black54,
+            builder: (_) => BlocProvider.value(
+              value: ctx.read<LiveRoomBloc>(),
+              child: Center(
+                child: _CallRequestDialog(request: callReq),
+              ),
+            ),
+          );
+        }
+      },
+      builder: (ctx, state) {
+        return WillPopScope(
+          onWillPop: () async {
+            _showLeaveDialog(ctx, state);
+            return false;
+          },
+          child: Scaffold(
+            backgroundColor: Colors.black,
+            body: state.isLoading
+                ? const _LoadingView()
+                : _buildRoom(ctx, state),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildRoom(BuildContext ctx, LiveRoomState state) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+
+        // ── Video / Audio background ──────────────────────────────────────
+        if (state.roomType == RoomType.video)
+          VideoLayer(
+            // Use the AgoraService that lives inside the BLoC
+            agora:         ctx.read<LiveRoomBloc>().agora,
+            isHost:        state.isHost,
+            isCameraOff:   state.isCameraOff,
+            agoraJoined:   state.agoraJoined,    // only render after joined
+            remoteHostUid: state.remoteHostUid,
+            channelId:     state.channelId,
+          )
+        else
+          _AudioBg(host: state.host, roomType: state.roomType),
+
+        // ── PK battle bar ─────────────────────────────────────────────────
+        if (state.pkSession != null)
+          Positioned(
+            top:   MediaQuery.of(ctx).padding.top + 56,
+            left:  0,
+            right: 0,
+            child: PkBattleBar(session: state.pkSession!),
+          ),
+
+        // ── Top bar ───────────────────────────────────────────────────────
+        Positioned(
+          top: 0, left: 0, right: 0,
+          child: _TopBar(
+            state:   state,
+            onClose: () => _showLeaveDialog(ctx, state),
+          ),
+        ),
+
+        // ── Audio party seat board ────────────────────────────────────────
+        if (state.roomType == RoomType.audioBoard)
+          Positioned(
+            top:   MediaQuery.of(ctx).padding.top + 100,
+            left:  0,
+            right: 0,
+            child: AudioSeatBoard(
+              seats:         state.seats,
+              currentUserId: state.currentUserId,
+              isHost:        state.isHost,
+              onSeatTap: (i) =>
+                  ctx.read<LiveRoomBloc>().add(SeatTapEvent(i)),
+            ),
+          ),
+
+        // ── Call participants overlay (thumbnail boxes top-right) ─────────
+        if (state.roomType == RoomType.video &&
+            state.callParticipants.isNotEmpty)
+          Positioned(
+            top:   MediaQuery.of(ctx).padding.top + 64,
+            right: 8,
+            child: Column(
+              children: state.callParticipants.map((p) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _ParticipantTile(
+                  participant: p,
+                  agora:       ctx.read<LiveRoomBloc>().agora,
+                  channelId:   state.channelId ?? '',
+                  isHost:      state.isHost,
+                  bloc:        ctx.read<LiveRoomBloc>(),
+                ),
+              )).toList(),
+            ),
+          ),
+
+        // ── In-call controls bar (viewer who joined call) ─────────────────
+        if (state.isMeInCall && !state.isHost)
+          Positioned(
+            top:   MediaQuery.of(ctx).padding.top + 60,
+            left:  0,
+            right: 0,
+            child: _InCallBar(
+              isMuted:     state.isMuted,
+              isCameraOff: state.isCameraOff,
+              bloc:        ctx.read<LiveRoomBloc>(),
+            ),
+          ),
+
+        // ── Chat overlay ──────────────────────────────────────────────────
+        Positioned(
+          bottom: 130,
+          left:   12,
+          right:  100,
+          height: 200,
+          child:  ChatOverlay(messages: state.chatMessages),
+        ),
+
+        // ── Gift SVGA animation ───────────────────────────────────────────
+        if (state.activeGift != null)
+          GiftAnimationLayer(
+            gift:       state.activeGift!,
+            onComplete: () =>
+                ctx.read<LiveRoomBloc>().add(GiftAnimationDoneEvent()),
+          ),
+
+        // ── Bottom controls ───────────────────────────────────────────────
+        Positioned(
+          bottom: 0, left: 0, right: 0,
+          child: LiveControls(
+            isHost:         state.isHost,
+            isMuted:        state.isMuted,
+            isCameraOff:    state.isCameraOff,
+            isVideoRoom:    state.roomType == RoomType.video,
+            onChat:         () => _openChat(ctx),
+            onGift:         () => _openGifts(ctx, state),
+            onShare:        () {},
+            onToggleMute:   () =>
+                ctx.read<LiveRoomBloc>().add(ToggleMuteEvent()),
+            onToggleCamera: () =>
+                ctx.read<LiveRoomBloc>().add(ToggleCameraEvent()),
+            onSwitchCamera: () =>
+                ctx.read<LiveRoomBloc>().add(SwitchCameraEvent()),
+            beautyEnabled:  ctx.read<LiveRoomBloc>().beauty.isEnabled,
+            onBeauty: (state.isHost && state.roomType == RoomType.video)
+                ? () => _openBeauty(ctx)
+                : null,
+            onPk:     state.isHost
+                ? () => _showPkDialog(ctx, state)
+                : null,
+            onFollow: !state.isHost
+                ? () => ctx.read<LiveRoomBloc>().add(FollowHostEvent())
+                : null,
+            isFollowingHost: state.isFollowingHost,
+            onJoinCall: (state.roomType == RoomType.video &&
+                    !state.isHost && !state.isMeInCall &&
+                    !state.callRequestPending &&
+                    state.callParticipants.length < 3)
+                ? () => _requestJoinCall(ctx)
+                : null,
+            joinCallPending: state.callRequestPending,
+            onLeaveCall: state.isMeInCall
+                ? () => ctx.read<LiveRoomBloc>().add(LeaveCallEvent())
+                : null,
+            onEnd: state.isHost ? () => _endStream(ctx) : null,
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── Actions ───────────────────────────────────────────────────────────────
+
+  void _showPkDialog(BuildContext ctx, LiveRoomState state) {
+    final ctrl = TextEditingController();
+    showModalBottomSheet(
+      context:            ctx,
+      backgroundColor:    const Color(0xFF1A0A2E),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          left: 20, right: 20, top: 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('⚔  Start PK Battle',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            const Text('Enter the Room ID of the host you want to PK with',
+                style: TextStyle(color: Colors.white54, fontSize: 13)),
+            const SizedBox(height: 16),
+            TextField(
+              controller:   ctrl,
+              style:        const TextStyle(color: Colors.white),
+              decoration:   const InputDecoration(
+                hintText:  'Paste Room ID here',
+                prefixIcon: Icon(Icons.tag, color: Color(0xFF6C3483)),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () {
+                  if (ctrl.text.trim().isNotEmpty) {
+                    ctx.read<LiveRoomBloc>().realtime
+                        .sendPkInvite(ctrl.text.trim());
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                      content: Text('PK invite sent!'),
+                      backgroundColor: Color(0xFF6C3483),
+                    ));
+                  }
+                  ctrl.dispose();
+                },
+                child: const Text('Send PK Invite'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _requestJoinCall(BuildContext ctx) {
+    ctx.read<LiveRoomBloc>().add(RequestCallJoinEvent());
+    ScaffoldMessenger.of(ctx).showSnackBar(
+      SnackBar(
+        content: const Row(
+          children: [
+            Icon(Icons.video_call, color: Colors.white, size: 18),
+            SizedBox(width: 10),
+            Text(
+              'Request sent — waiting for host to accept',
+              style: TextStyle(color: Colors.white, fontSize: 13),
+            ),
+          ],
+        ),
+        backgroundColor: const Color(0xFF6C3483),
+        behavior:        SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10)),
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 100),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
+  void _openBeauty(BuildContext ctx) {
+    final bloc = ctx.read<LiveRoomBloc>();
+    showModalBottomSheet(
+      context:         ctx,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => BeautyPanel(
+        agora:  bloc.agora,
+        beauty: bloc.beauty,
+      ),
+    );
+  }
+
+  void _openChat(BuildContext ctx) {
+    showModalBottomSheet(
+      context:            ctx,
+      isScrollControlled: true,
+      backgroundColor:    Colors.transparent,
+      builder: (_) => _ChatInput(
+        onSend: (msg) =>
+            ctx.read<LiveRoomBloc>().add(SendChatEvent(widget.roomId, msg)),
+      ),
+    );
+  }
+
+  void _openGifts(BuildContext ctx, LiveRoomState state) {
+    final hostId = (state.host?['id'] as int?) ?? 0;
+    showModalBottomSheet(
+      context:            ctx,
+      backgroundColor:    const Color(0xFF1A0A2E),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => BlocProvider.value(
+        value: ctx.read<LiveRoomBloc>(),
+        child: GiftPanel(roomId: widget.roomId, hostUserId: hostId),
+      ),
+    );
+  }
+
+  void _endStream(BuildContext ctx) {
+    showDialog(
+      context: ctx,
+      builder: (_) => AlertDialog(
+        backgroundColor: const Color(0xFF1A0A2E),
+        title:   const Text('End Stream?',
+            style: TextStyle(color: Colors.white)),
+        content: const Text('Are you sure you want to end the stream?',
+            style: TextStyle(color: Colors.white60)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child:     const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              ctx.read<LiveRoomBloc>().add(LeaveRoomEvent(widget.roomId));
+              context.go('/home');
+            },
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE74C3C)),
+            child: const Text('End'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showLeaveDialog(BuildContext ctx, LiveRoomState state) {
+    if (state.isHost) {
+      _endStream(ctx);
+    } else {
+      ctx.read<LiveRoomBloc>().add(LeaveRoomEvent(widget.roomId));
+      context.go('/home');
+    }
+  }
+}
+
+// ── Sub-widgets ───────────────────────────────────────────────────────────────
+
+class _LoadingView extends StatelessWidget {
+  const _LoadingView();
+  @override
+  Widget build(BuildContext context) => Container(
+        color: const Color(0xFF0F0A1A),
+        child: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: Color(0xFFFFD700)),
+              SizedBox(height: 16),
+              Text('Connecting…',
+                  style: TextStyle(color: Colors.white60, fontSize: 14)),
+            ],
+          ),
+        ),
+      );
+}
+
+class _AudioBg extends StatelessWidget {
+  final Map<String, dynamic>? host;
+  final RoomType              roomType;
+  const _AudioBg({required this.host, required this.roomType});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -0.3),
+            radius: 1.2,
+            colors: [Color(0xFF2D1B4E), Color(0xFF0F0A1A)],
+          ),
+        ),
+        child: roomType == RoomType.audio
+            ? _AudioHostBanner(host: host)
+            : null,
+      );
+}
+
+class _AudioHostBanner extends StatelessWidget {
+  final Map<String, dynamic>? host;
+  const _AudioHostBanner({required this.host});
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width:  100,
+              height: 100,
+              decoration: BoxDecoration(
+                shape:  BoxShape.circle,
+                color:  const Color(0xFF2D1B4E),
+                border: Border.all(
+                    color: const Color(0xFFFFD700), width: 3),
+                image: host?['avatar_url'] != null
+                    ? DecorationImage(
+                        image: NetworkImage(host!['avatar_url'] as String),
+                        fit:   BoxFit.cover,
+                      )
+                    : null,
+              ),
+              child: host?['avatar_url'] == null
+                  ? const Icon(Icons.mic,
+                      color: Color(0xFFFFD700), size: 44)
+                  : null,
+            ),
+            const SizedBox(height: 14),
+            Text(
+              host?['username'] as String? ?? 'Host',
+              style: const TextStyle(
+                color:      Colors.white,
+                fontSize:   18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.mic, color: Color(0xFF27AE60), size: 14),
+                SizedBox(width: 4),
+                Text('Audio Live',
+                    style: TextStyle(color: Colors.white54, fontSize: 12)),
+              ],
+            ),
+          ],
+        ),
+      );
+}
+
+String _fmtCount(int n) {
+  if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
+  if (n >= 1000)    return '${(n / 1000).toStringAsFixed(1)}K';
+  return '$n';
+}
+
+class _TopBar extends StatelessWidget {
+  final LiveRoomState state;
+  final VoidCallback  onClose;
+  const _TopBar({required this.state, required this.onClose});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+          12, MediaQuery.of(context).padding.top + 8, 12, 8),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin:  Alignment.topCenter,
+          end:    Alignment.bottomCenter,
+          colors: [Colors.black.withOpacity(0.7), Colors.transparent],
+        ),
+      ),
+      child: Row(
+        children: [
+          // Host avatar + name
+          CircleAvatar(
+            radius: 16,
+            backgroundImage: state.host?['avatar_url'] != null
+                ? NetworkImage(state.host!['avatar_url'] as String)
+                : null,
+            backgroundColor: const Color(0xFF2D1B4E),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  state.host?['username'] as String? ?? '',
+                  style: const TextStyle(
+                    color:      Colors.white,
+                    fontSize:   13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Row(
+                  children: [
+                    Container(
+                      width:  6,
+                      height: 6,
+                      margin: const EdgeInsets.only(right: 4),
+                      decoration: const BoxDecoration(
+                        color:  Color(0xFFE74C3C),
+                        shape:  BoxShape.circle,
+                      ),
+                    ),
+                    const Text('LIVE',
+                        style: TextStyle(
+                          color:      Color(0xFFE74C3C),
+                          fontSize:   10,
+                          fontWeight: FontWeight.bold,
+                        )),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          // Viewer count — prominent, visible to both host and viewer
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color:        Colors.black54,
+              borderRadius: BorderRadius.circular(14),
+              border:       Border.all(color: Colors.white12),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.remove_red_eye_outlined,
+                    color: Color(0xFFFFD700), size: 13),
+                const SizedBox(width: 4),
+                Text(
+                  _fmtCount(state.viewerCount),
+                  style: const TextStyle(
+                    color:      Colors.white,
+                    fontSize:   12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          // Coin balance
+          _Pill(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('🪙', style: TextStyle(fontSize: 11)),
+                const SizedBox(width: 3),
+                Text('${state.userCoinBalance}',
+                    style: const TextStyle(
+                      color:      Color(0xFFFFD700),
+                      fontSize:   11,
+                    )),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          // Close
+          GestureDetector(
+            onTap: onClose,
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color:  Colors.black45,
+                shape:  BoxShape.circle,
+              ),
+              child: const Icon(Icons.close, color: Colors.white, size: 16),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  final Widget child;
+  const _Pill({required this.child});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color:        Colors.black45,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: child,
+      );
+}
+
+class _ChatInput extends StatefulWidget {
+  final ValueChanged<String> onSend;
+  const _ChatInput({required this.onSend});
+  @override
+  State<_ChatInput> createState() => _ChatInputState();
+}
+
+class _ChatInputState extends State<_ChatInput> {
+  final _ctrl = TextEditingController();
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        color:   const Color(0xFF1A0A2E),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _ctrl,
+                autofocus:  true,
+                style:      const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  hintText:  'Say something…',
+                  hintStyle: const TextStyle(color: Colors.white38),
+                  filled:    true,
+                  fillColor: Colors.white10,
+                  border:    OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(24),
+                    borderSide:   BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 10),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: () {
+                if (_ctrl.text.trim().isNotEmpty) {
+                  widget.onSend(_ctrl.text.trim());
+                  Navigator.pop(context);
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(0xFFFFD700),
+                ),
+                child: const Icon(Icons.send,
+                    color: Colors.black, size: 20),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Call participant thumbnail tile ──────────────────────────────────────────
+
+class _ParticipantTile extends StatelessWidget {
+  final CallParticipant participant;
+  final AgoraService    agora;
+  final String          channelId;
+  final bool            isHost;
+  final LiveRoomBloc    bloc;
+
+  const _ParticipantTile({
+    required this.participant,
+    required this.agora,
+    required this.channelId,
+    required this.isHost,
+    required this.bloc,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width:  90,
+      height: 130,
+      decoration: BoxDecoration(
+        color:        const Color(0xFF1A0A2E),
+        borderRadius: BorderRadius.circular(10),
+        border:       Border.all(color: const Color(0xFFFFD700), width: 1.5),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.4), blurRadius: 8),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Remote video or avatar fallback
+            if (!participant.isCameraOff && agora.isInitialized)
+              agora.remoteVideoView(participant.uid, channelId)
+            else
+              Container(
+                color: const Color(0xFF2D1B4E),
+                child: Center(
+                  child: CircleAvatar(
+                    radius: 22,
+                    backgroundImage: participant.avatarUrl != null
+                        ? NetworkImage(participant.avatarUrl!)
+                        : null,
+                    backgroundColor: const Color(0xFF6C3483),
+                    child: participant.avatarUrl == null
+                        ? Text(
+                            participant.username.isNotEmpty
+                                ? participant.username[0].toUpperCase()
+                                : '?',
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 16),
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+
+            // Camera off overlay
+            if (participant.isCameraOff)
+              Container(
+                color: Colors.black54,
+                child: const Center(
+                  child: Icon(Icons.videocam_off,
+                      color: Colors.white38, size: 18),
+                ),
+              ),
+
+            // Name bar at bottom
+            Positioned(
+              bottom: 0, left: 0, right: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 6, vertical: 4),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin:  Alignment.topCenter,
+                    end:    Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withOpacity(0.8),
+                    ],
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        participant.username,
+                        style: const TextStyle(
+                          color: Colors.white, fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (participant.isMuted)
+                      const Icon(Icons.mic_off,
+                          color: Color(0xFFE74C3C), size: 10),
+                  ],
+                ),
+              ),
+            ),
+
+            // Host kick button
+            if (isHost)
+              Positioned(
+                top: 4, right: 4,
+                child: GestureDetector(
+                  onTap: () =>
+                      bloc.add(KickFromCallEvent(participant.userId)),
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color:  Colors.black54,
+                      shape:  BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.close,
+                        color: Colors.white70, size: 11),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Call request dialog (shown to host) ──────────────────────────────────────
+
+class _CallRequestDialog extends StatelessWidget {
+  final CallRequest request;
+  const _CallRequestDialog({required this.request});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin:  const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color:        const Color(0xFF1A0A2E),
+        borderRadius: BorderRadius.circular(20),
+        border:       Border.all(color: const Color(0xFF6C3483)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('📹 Call Join Request',
+              style: TextStyle(
+                color:      Colors.white,
+                fontSize:   16,
+                fontWeight: FontWeight.bold,
+              )),
+          const SizedBox(height: 16),
+          CircleAvatar(
+            radius: 28,
+            backgroundImage: request.avatarUrl != null
+                ? NetworkImage(request.avatarUrl!)
+                : null,
+            backgroundColor: const Color(0xFF2D1B4E),
+            child: request.avatarUrl == null
+                ? Text(
+                    request.username.isNotEmpty
+                        ? request.username[0].toUpperCase()
+                        : '?',
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: 20),
+                  )
+                : null,
+          ),
+          const SizedBox(height: 10),
+          Text(request.username,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          const Text('wants to join your video call',
+              style: TextStyle(color: Colors.white54, fontSize: 13)),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () {
+                    context.read<LiveRoomBloc>().add(
+                          RespondCallRequestEvent(
+                            userId:   request.userId,
+                            accepted: false,
+                          ),
+                        );
+                    Navigator.pop(context);
+                  },
+                  style: OutlinedButton.styleFrom(
+                    side:            const BorderSide(color: Colors.white24),
+                    foregroundColor: Colors.white54,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: const Text('Decline'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () {
+                    context.read<LiveRoomBloc>().add(
+                          RespondCallRequestEvent(
+                            userId:   request.userId,
+                            accepted: true,
+                          ),
+                        );
+                    Navigator.pop(context);
+                  },
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF27AE60),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10))),
+                  child: const Text('Accept'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── In-call control bar for co-broadcaster ────────────────────────────────────
+
+class _InCallBar extends StatelessWidget {
+  final bool         isMuted;
+  final bool         isCameraOff;
+  final LiveRoomBloc bloc;
+
+  const _InCallBar({
+    required this.isMuted,
+    required this.isCameraOff,
+    required this.bloc,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color:        Colors.black.withOpacity(0.7),
+          borderRadius: BorderRadius.circular(30),
+          border:       Border.all(color: const Color(0xFFFFD700)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _CallCtrlBtn(
+              icon:  isMuted ? Icons.mic_off : Icons.mic_none,
+              color: isMuted ? const Color(0xFFE74C3C) : Colors.white,
+              onTap: () => bloc.add(CallToggleMuteEvent()),
+            ),
+            const SizedBox(width: 12),
+            _CallCtrlBtn(
+              icon:  isCameraOff ? Icons.videocam_off : Icons.videocam_outlined,
+              color: isCameraOff ? const Color(0xFFE74C3C) : Colors.white,
+              onTap: () => bloc.add(CallToggleCameraEvent()),
+            ),
+            const SizedBox(width: 12),
+            _CallCtrlBtn(
+              icon:  Icons.call_end,
+              color: const Color(0xFFE74C3C),
+              label: 'Leave',
+              onTap: () => bloc.add(LeaveCallEvent()),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CallCtrlBtn extends StatelessWidget {
+  final IconData     icon;
+  final Color        color;
+  final String?      label;
+  final VoidCallback onTap;
+  const _CallCtrlBtn({
+    required this.icon,
+    required this.color,
+    required this.onTap,
+    this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width:  40,
+              height: 40,
+              decoration: BoxDecoration(
+                color:  color.withOpacity(0.15),
+                shape:  BoxShape.circle,
+                border: Border.all(color: color.withOpacity(0.5)),
+              ),
+              child: Icon(icon, color: color, size: 20),
+            ),
+            if (label != null) ...[
+              const SizedBox(height: 2),
+              Text(label!,
+                  style: TextStyle(color: color, fontSize: 9)),
+            ],
+          ],
+        ),
+      );
+}
