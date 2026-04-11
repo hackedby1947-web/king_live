@@ -63,6 +63,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     on<CallToggleCameraEvent>(_onCallToggleCamera);
     on<CallToggleMuteEvent>(_onCallToggleMute);
     on<StartPkSearchEvent>(_onStartPk);
+    on<DismissPkInviteEvent>((_, emit) => emit(state.copyWith(clearPkInvite: true)));
     on<FollowHostEvent>(_onFollowHost);
     on<ToggleCameraEvent>(_onToggleCamera);
     on<SwitchCameraEvent>(_onSwitchCamera);
@@ -79,9 +80,13 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
     // Subscribe to WS events BEFORE joining room
     // so we don't miss the immediate room.state response
-    _eventSub = _realtime.events.listen(
-      (ev) => add(RealtimeEventReceived(ev)),
-    );
+    _eventSub = _realtime.events.listen((ev) {
+      add(RealtimeEventReceived(ev));
+      // Auto-rejoin room after WS reconnect
+      if (ev.type == 'connected' && state.roomId.isNotEmpty) {
+        _realtime.joinRoom(state.roomId);
+      }
+    });
 
     // If WS is not connected yet, wait for the connected event first
     if (!_realtime.isConnected) {
@@ -245,8 +250,47 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           _agora.setClientRole(true);
         }
 
+      case 'pk.invite':
+        // We received a PK challenge while in a room
+        if (!state.isHost) {
+          emit(state.copyWith(
+            pendingPkInvite: Map<String, dynamic>.from(ev.data),
+          ));
+        }
+
+      case 'pk.full':
+        // We tried to accept but someone else already did
+        emit(state.copyWith(clearPkInvite: true));
+
+      case 'pk.join_channel':
+        // Hosts receive this privately — join the shared PK Agora channel
+        final pkChannelId  = ev.data['pk_channel_id']  as String? ?? '';
+        final agoraToken   = ev.data['agora_token']    as String? ?? '';
+        final agoraUid     = ev.data['agora_uid']      as int?    ?? 0;
+        final opponentUid  = ev.data['opponent_uid']   as int?    ?? 0;
+        emit(state.copyWith(
+          pkChannelId:   pkChannelId,
+          pkOpponentUid: opponentUid,
+        ));
+        // Leave current room channel and join shared PK channel
+        Future.microtask(() async {
+          await _agora.leaveChannel();
+          await _agora.joinChannel(
+            token:     agoraToken,
+            channelId: pkChannelId,
+            uid:       agoraUid,
+            isHost:    true, // both sides publish video in PK
+          );
+        });
+
       case 'pk.started':
-        emit(state.copyWith(pkSession: PkSession.fromJson(ev.data)));
+        final pkSession = PkSession.fromJson(ev.data);
+        // Also store pkChannelId from pk.started payload for viewers
+        final pkCh = ev.data['pk_channel_id'] as String?;
+        emit(state.copyWith(
+          pkSession:   pkSession,
+          pkChannelId: pkCh ?? state.pkChannelId,
+        ));
 
       case 'pk.scores':
         if (state.pkSession != null) {
@@ -264,6 +308,40 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         }
 
       case 'pk.ended':
+        // Show winner overlay then clear PK
+        if (state.pkSession != null) {
+          final winnerRoom = ev.data['winner_room_id'] as String?;
+          emit(state.copyWith(
+            pkSession: state.pkSession!.copyWith(
+              winnerRoomId: winnerRoom,
+              remainingSeconds: 0,
+            ),
+          ));
+          // Clear PK after 5 seconds (to show winner overlay)
+          Future.delayed(const Duration(seconds: 5), () {
+            if (!isClosed) add(RealtimeEventReceived(
+                RealtimeEvent(type: 'pk.clear', data: {})));
+          });
+        } else {
+          emit(state.copyWith(clearPk: true));
+        }
+
+      case 'pk.clear':
+        // Rejoin original room channel after PK ends
+        if (state.isHost && state.channelId != null && state.agoraToken != null) {
+          final channelId = state.channelId!;
+          final token     = state.agoraToken!;
+          final uid       = state.hostUid ?? int.tryParse(state.currentUserId) ?? 0;
+          Future.microtask(() async {
+            await _agora.leaveChannel();
+            await _agora.joinChannel(
+              token:     token,
+              channelId: channelId,
+              uid:       uid,
+              isHost:    true,
+            );
+          });
+        }
         emit(state.copyWith(clearPk: true));
 
       case 'call.request':
@@ -508,9 +586,11 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   // ── PK & Follow ──────────────────────────────────────────────────────────
 
   void _onStartPk(StartPkSearchEvent e, Emitter<LiveRoomState> emit) {
-    // Send PK invite broadcast — opens PK search dialog
-    // For now broadcast to room that host is looking for PK
-    _realtime.sendPkInvite(state.roomId);
+    // Opens the PK invite dialog — handled in UI
+  }
+
+  void dismissPkInvite(Emitter<LiveRoomState>? emit) {
+    // Called from screen when overlay is dismissed
   }
 
   Future<void> _onFollowHost(FollowHostEvent e, Emitter<LiveRoomState> emit) async {

@@ -107,3 +107,5 @@ class CallToggleMuteEvent extends LiveRoomEvent {}
 class StartPkSearchEvent extends LiveRoomEvent {}
 
 class FollowHostEvent extends LiveRoomEvent {}
+
+class DismissPkInviteEvent extends LiveRoomEvent {}

@@ -81,9 +81,13 @@ class LiveRoomState {
   final String       currentUsername;
   final String?      currentUserAvatar;
   final bool         beautyEnabled;
-  final bool         callRequestPending; // true while waiting for host response
+  final bool         callRequestPending;
+  final String?      pkChannelId;  // shared Agora channel during PK
+  final int?         pkOpponentUid; // opponent's Agora UID in PK channel // true while waiting for host response
   final String?      callFeedback;       // 'rejected' | 'full' | null
   final bool         isFollowingHost;
+  // Incoming PK invite shown as floating overlay
+  final Map<String, dynamic>? pendingPkInvite;
   // ── Video call co-broadcasters ────────────────────────────────────────────
   final List<CallParticipant> callParticipants; // max 3
   final bool                  isMeInCall;       // current viewer is in call
@@ -119,8 +123,11 @@ class LiveRoomState {
     this.currentUserAvatar,
     this.beautyEnabled         = false,
     this.callRequestPending    = false,
+    this.pkChannelId,
+    this.pkOpponentUid,
     this.callFeedback,
     this.isFollowingHost    = false,
+    this.pendingPkInvite,
     this.callParticipants      = const [],
     this.isMeInCall            = false,
     this.pendingCallRequest,
@@ -159,9 +166,13 @@ class LiveRoomState {
     String?       currentUserAvatar,
     bool?         beautyEnabled,
     bool?         callRequestPending,
+    String?       pkChannelId,
+    int?          pkOpponentUid,
     String?       callFeedback,
     bool          clearCallFeedback = false,
     bool?         isFollowingHost,
+    Map<String, dynamic>? pendingPkInvite,
+    bool          clearPkInvite = false,
     List<CallParticipant>? callParticipants,
     bool?                  isMeInCall,
     CallRequest?           pendingCallRequest,
@@ -198,8 +209,11 @@ class LiveRoomState {
         currentUserAvatar:  currentUserAvatar  ?? this.currentUserAvatar,
         beautyEnabled:        beautyEnabled        ?? this.beautyEnabled,
         callRequestPending:   callRequestPending   ?? this.callRequestPending,
+        pkChannelId:          pkChannelId          ?? this.pkChannelId,
+        pkOpponentUid:        pkOpponentUid        ?? this.pkOpponentUid,
         callFeedback:         clearCallFeedback ? null : (callFeedback ?? this.callFeedback),
         isFollowingHost:      isFollowingHost      ?? this.isFollowingHost,
+        pendingPkInvite:     clearPkInvite ? null : (pendingPkInvite ?? this.pendingPkInvite),
         callParticipants:   callParticipants   ?? this.callParticipants,
         isMeInCall:         isMeInCall         ?? this.isMeInCall,
         pendingCallRequest: clearCallRequest ? null

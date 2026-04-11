@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/api/auth_api.dart';
@@ -101,6 +102,29 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(AuthUnauthenticated());
   }
 
-  String _clean(Object ex) =>
-      ex.toString().replaceAll('Exception: ', '').replaceAll('DioException: ', '');
+  String _clean(Object ex) {
+    if (ex is DioException) {
+      final data = ex.response?.data;
+      if (data is Map) {
+        // Extract first validation error if present
+        final errors = data['errors'] as Map?;
+        if (errors != null && errors.isNotEmpty) {
+          final first = errors.values.first;
+          if (first is List && first.isNotEmpty) return first.first.toString();
+        }
+        // Fall back to message field
+        final msg = data['message'] as String?;
+        if (msg != null && msg.isNotEmpty) return msg;
+      }
+      // HTTP status fallback
+      final code = ex.response?.statusCode;
+      if (code == 422) return 'Invalid data. Please check your inputs.';
+      if (code == 409) return 'Username or email already taken.';
+      if (code == 401) return 'Invalid credentials.';
+      if (code == 500) return 'Server error. Please try again.';
+    }
+    return ex.toString()
+        .replaceAll('Exception: ', '')
+        .replaceAll('DioException: ', '');
+  }
 }

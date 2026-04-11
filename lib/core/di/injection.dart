@@ -5,11 +5,13 @@ import '../api/api_client.dart';
 import '../api/auth_api.dart';
 import '../api/gift_api.dart';
 import '../api/media_api.dart';
+import '../api/notification_api.dart';
 import '../api/room_api.dart';
 import '../api/wallet_api.dart';
 import '../services/agora_service.dart';
 import '../services/realtime_service.dart';
 import '../../features/auth/bloc/auth_bloc.dart';
+import '../../features/notifications/bloc/notification_bloc.dart';
 import '../../features/go_live/bloc/go_live_bloc.dart';
 import '../../features/home/bloc/home_bloc.dart';
 import '../../features/live_room/bloc/live_room_bloc.dart';
@@ -38,6 +40,8 @@ Future<void> configureDependencies() async {
       WalletApi(client: getIt<ApiClient>()));
   getIt.registerSingleton<MediaApi>(
       MediaApi(storage: getIt<FlutterSecureStorage>()));
+  getIt.registerSingleton<NotificationApi>(
+      NotificationApi(client: getIt<ApiClient>()));
 
   // ── Services ──────────────────────────────────────────────────────────────
   getIt.registerSingleton<RealtimeService>(
@@ -50,6 +54,13 @@ Future<void> configureDependencies() async {
         storage:  getIt<FlutterSecureStorage>(),
         realtime: getIt<RealtimeService>(),
       ));
+
+  getIt.registerFactory<NotificationBloc>(
+    () => NotificationBloc(
+      api:      getIt<NotificationApi>(),
+      realtime: getIt<RealtimeService>(),
+    ),
+  );
 
   getIt.registerFactory<HomeBloc>(
       () => HomeBloc(roomApi: getIt<RoomApi>(), realtime: getIt<RealtimeService>()));

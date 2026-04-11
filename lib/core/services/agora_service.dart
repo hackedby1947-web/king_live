@@ -190,6 +190,12 @@ class AgoraService {
     ));
   }
 
+  Future<void> leaveChannel() async {
+    await _engine?.leaveChannel();
+    _inChannel = false;
+    debugPrint('[Agora] Left channel');
+  }
+
   Future<void> startVideoPreview() async {
     await _engine?.startPreview();
   }

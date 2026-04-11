@@ -11,6 +11,9 @@ import '../widgets/gift_animation_layer.dart';
 import '../widgets/gift_panel.dart';
 import '../widgets/live_controls.dart';
 import '../widgets/pk_battle_bar.dart';
+import '../widgets/pk_video_layer.dart';
+import '../widgets/pk_invite_overlay.dart';
+import '../widgets/pk_invite_dialog.dart';
 import '../widgets/seat_request_dialog.dart';
 import '../widgets/beauty_panel.dart';
 import '../widgets/call_participants_overlay.dart';
@@ -80,7 +83,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           p.callParticipants    != c.callParticipants ||
           p.pendingCallRequest  != c.pendingCallRequest ||
           p.callRequestPending  != c.callRequestPending ||
-          p.callFeedback        != c.callFeedback,
+          p.callFeedback        != c.callFeedback ||
+          p.pendingPkInvite    != c.pendingPkInvite,
       listener: (ctx, state) {
         // Seat request popup for host
         final seatReq = state.pendingSeatRequest;
@@ -164,6 +168,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                   .copyWith(clearCallFeedback: true));
         }
 
+        // PK full feedback
+        if (state.callFeedback == null && state.pendingPkInvite == null) {
+          // pk.full handled via callFeedback
+        }
+
         // Call request dialog for host
         final callReq = state.pendingCallRequest;
         if (callReq != null && state.isHost &&
@@ -203,21 +212,35 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
       children: [
 
         // ── Video / Audio background ──────────────────────────────────────
-        if (state.roomType == RoomType.video)
+        if (state.roomType == RoomType.video && state.pkSession != null)
+          // PK split screen replaces normal video
+          PkVideoLayer(
+            session:     state.pkSession!,
+            agora:       ctx.read<LiveRoomBloc>().agora,
+            // Use the shared PK channel (both hosts are in this channel)
+            // Falls back to room channel for viewers
+            channelId:   state.pkChannelId ?? state.channelId ?? '',
+            isHost:      state.isHost,
+            localUid:    int.tryParse(state.currentUserId) ?? 0,
+            opponentUid: state.isHost
+                ? (state.pkOpponentUid ?? state.pkSession!.roomBAgoraUid)
+                : state.pkSession!.roomAAgoraUid,
+          )
+        else if (state.roomType == RoomType.video)
           VideoLayer(
             // Use the AgoraService that lives inside the BLoC
             agora:         ctx.read<LiveRoomBloc>().agora,
             isHost:        state.isHost,
             isCameraOff:   state.isCameraOff,
-            agoraJoined:   state.agoraJoined,    // only render after joined
+            agoraJoined:   state.agoraJoined,
             remoteHostUid: state.remoteHostUid,
             channelId:     state.channelId,
           )
         else
           _AudioBg(host: state.host, roomType: state.roomType),
 
-        // ── PK battle bar ─────────────────────────────────────────────────
-        if (state.pkSession != null)
+        // ── PK battle bar (audio rooms only — video uses split screen) ─────
+        if (state.pkSession != null && state.roomType != RoomType.video)
           Positioned(
             top:   MediaQuery.of(ctx).padding.top + 56,
             left:  0,
@@ -259,14 +282,26 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
               children: state.callParticipants.map((p) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: _ParticipantTile(
-                  participant: p,
-                  agora:       ctx.read<LiveRoomBloc>().agora,
-                  channelId:   state.channelId ?? '',
-                  isHost:      state.isHost,
-                  bloc:        ctx.read<LiveRoomBloc>(),
+                  participant:   p,
+                  agora:         ctx.read<LiveRoomBloc>().agora,
+                  channelId:     state.channelId ?? '',
+                  isHost:        state.isHost,
+                  bloc:          ctx.read<LiveRoomBloc>(),
+                  currentUserId: state.currentUserId,
                 ),
               )).toList(),
             ),
+          ),
+
+        // ── PK invite overlay (floating, top-right) ──────────────────────
+        if (state.pendingPkInvite != null)
+          PkInviteOverlay(
+            pkSessionId:      state.pendingPkInvite!['pk_session_id'] as String? ?? '',
+            challengerName:   state.pendingPkInvite!['challenger_name'] as String? ?? '',
+            challengerAvatar: state.pendingPkInvite!['challenger_avatar'] as String?,
+            challengerRoomId: state.pendingPkInvite!['challenger_room_id'] as String? ?? '',
+            onDismiss: () => ctx.read<LiveRoomBloc>()
+                .add(DismissPkInviteEvent()),
           ),
 
         // ── In-call controls bar (viewer who joined call) ─────────────────
@@ -308,7 +343,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             isCameraOff:    state.isCameraOff,
             isVideoRoom:    state.roomType == RoomType.video,
             onChat:         () => _openChat(ctx),
-            onGift:         () => _openGifts(ctx, state),
+            onGift:         state.pkSession == null
+                ? () => _openGifts(ctx, state)
+                : null,
             onShare:        () {},
             onToggleMute:   () =>
                 ctx.read<LiveRoomBloc>().add(ToggleMuteEvent()),
@@ -320,8 +357,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             onBeauty: (state.isHost && state.roomType == RoomType.video)
                 ? () => _openBeauty(ctx)
                 : null,
-            onPk:     state.isHost
-                ? () => _showPkDialog(ctx, state)
+            onPk: (state.isHost && state.callParticipants.isEmpty && state.pkSession == null)
+                ? () => _openPkDialog(ctx, state)
                 : null,
             onFollow: !state.isHost
                 ? () => ctx.read<LiveRoomBloc>().add(FollowHostEvent())
@@ -346,8 +383,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
-  void _showPkDialog(BuildContext ctx, LiveRoomState state) {
-    final ctrl = TextEditingController();
+  void _openPkDialog(BuildContext ctx, LiveRoomState state) {
     showModalBottomSheet(
       context:            ctx,
       backgroundColor:    const Color(0xFF1A0A2E),
@@ -355,54 +391,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          left: 20, right: 20, top: 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('⚔  Start PK Battle',
-                style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            const Text('Enter the Room ID of the host you want to PK with',
-                style: TextStyle(color: Colors.white54, fontSize: 13)),
-            const SizedBox(height: 16),
-            TextField(
-              controller:   ctrl,
-              style:        const TextStyle(color: Colors.white),
-              decoration:   const InputDecoration(
-                hintText:  'Paste Room ID here',
-                prefixIcon: Icon(Icons.tag, color: Color(0xFF6C3483)),
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () {
-                  if (ctrl.text.trim().isNotEmpty) {
-                    ctx.read<LiveRoomBloc>().realtime
-                        .sendPkInvite(ctrl.text.trim());
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
-                      content: Text('PK invite sent!'),
-                      backgroundColor: Color(0xFF6C3483),
-                    ));
-                  }
-                  ctrl.dispose();
-                },
-                child: const Text('Send PK Invite'),
-              ),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => PkInviteDialog(roomId: state.roomId),
     );
   }
 
@@ -456,7 +445,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
   }
 
   void _openGifts(BuildContext ctx, LiveRoomState state) {
+    // For host: gift the other PK opponent's host uid
+    // For viewer: gift the room's host
+    // For host not in PK: gifting disabled (no target) — actually allow gifting other host in PK
     final hostId = (state.host?['id'] as int?) ?? 0;
+    // If viewing someone else's stream, hostId is correct
+    // If host, they can't gift themselves — target is 0 (will be ignored)
+    // Actually for host gifting during non-PK: use the remote host UID if available
+    final targetId = state.isHost
+        ? (state.remoteHostUid ?? 0)
+        : hostId;
+    if (targetId == 0) return;
     showModalBottomSheet(
       context:            ctx,
       backgroundColor:    const Color(0xFF1A0A2E),
@@ -466,7 +465,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
       ),
       builder: (_) => BlocProvider.value(
         value: ctx.read<LiveRoomBloc>(),
-        child: GiftPanel(roomId: widget.roomId, hostUserId: hostId),
+        child: GiftPanel(roomId: widget.roomId, hostUserId: targetId),
       ),
     );
   }
@@ -822,6 +821,7 @@ class _ParticipantTile extends StatelessWidget {
   final String          channelId;
   final bool            isHost;
   final LiveRoomBloc    bloc;
+  final String          currentUserId;
 
   const _ParticipantTile({
     required this.participant,
@@ -829,6 +829,7 @@ class _ParticipantTile extends StatelessWidget {
     required this.channelId,
     required this.isHost,
     required this.bloc,
+    required this.currentUserId,
   });
 
   @override
@@ -851,7 +852,10 @@ class _ParticipantTile extends StatelessWidget {
           children: [
             // Remote video or avatar fallback
             if (!participant.isCameraOff && agora.isInitialized)
-              agora.remoteVideoView(participant.uid, channelId)
+              // Show local preview for self, remote view for others
+              participant.userId == currentUserId
+                  ? agora.localVideoView()
+                  : agora.remoteVideoView(participant.uid, channelId)
             else
               Container(
                 color: const Color(0xFF2D1B4E),

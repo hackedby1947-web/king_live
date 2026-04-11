@@ -88,6 +88,7 @@ dev_dependencies:
 dependency_overrides:
   http: ^1.2.1
   http_parser: ^4.0.2
+  timeago: ^3.6.1
 
 flutter:
   uses-material-design: true

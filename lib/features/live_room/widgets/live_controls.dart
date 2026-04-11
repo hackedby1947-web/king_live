@@ -7,7 +7,7 @@ class LiveControls extends StatelessWidget {
   final bool          isVideoRoom;
   final bool          beautyEnabled;
   final VoidCallback  onChat;
-  final VoidCallback  onGift;
+  final VoidCallback? onGift;
   final VoidCallback  onShare;
   final VoidCallback  onToggleMute;
   final VoidCallback  onToggleCamera;
@@ -29,7 +29,7 @@ class LiveControls extends StatelessWidget {
     required this.isVideoRoom,
     required this.beautyEnabled,
     required this.onChat,
-    required this.onGift,
+    this.onGift,
     required this.onShare,
     required this.onToggleMute,
     required this.onToggleCamera,
@@ -68,7 +68,7 @@ class LiveControls extends StatelessWidget {
             _Btn(
               icon:  Icons.card_giftcard,
               label: 'Gift',
-              onTap: onGift,
+              onTap: onGift ?? () {},
               color: const Color(0xFFFFD700),
             ),
             const SizedBox(width: 10),

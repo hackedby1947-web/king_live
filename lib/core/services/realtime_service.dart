@@ -9,7 +9,7 @@ import '../constants/api_constants.dart';
 import '../models/realtime_event.dart';
 
 class RealtimeService {
-  static const _pingInterval   = Duration(seconds: 20);
+  static const _pingInterval   = Duration(seconds: 5); // faster for pk.ended delivery
   static const _reconnectDelay = Duration(seconds: 3);
   static const _maxRetries     = 10;
   static const _connectTimeout = Duration(seconds: 10);
@@ -23,8 +23,7 @@ class RealtimeService {
 
   final _controller = StreamController<RealtimeEvent>.broadcast();
 
-  bool    _cleaning            = false;
-  bool    _isReconnect         = false; // false on first connect, true after // true during _cleanUp to suppress _onDone
+  bool    _cleaning            = false; // true during _cleanUp to suppress _onDone
   bool    _intentionalDisconnect = false;
   bool    _isConnected         = false;
   int     _retryCount          = 0;
@@ -76,12 +75,10 @@ class RealtimeService {
       _emit(RealtimeEvent.connected());
       debugPrint('[WS] Connected ✓');
 
-      // Rejoin room after reconnect (not on fresh login connect)
-      if (_currentRoomId != null && _isReconnect) {
-        debugPrint('[WS] Rejoining room $_currentRoomId');
-        _sendRaw({'type': 'room.join', 'room_id': _currentRoomId});
-      }
-      _isReconnect = true; // next connect() call is a reconnect
+      // NOTE: We do NOT auto-rejoin rooms here.
+      // The LiveRoomBloc handles room.join explicitly when entering a room.
+      // Auto-rejoining caused stale room IDs to be sent after reconnect,
+      // which made the server close the connection.
 
     } on TimeoutException catch (e) {
       debugPrint('[WS] Timeout: $e');
@@ -98,7 +95,6 @@ class RealtimeService {
   Future<void> reconnectWithNewToken() async {
     _retryCount    = 0;
     _currentRoomId = null; // clear stale room from previous session
-    _isReconnect   = false; // this is a fresh login, not a reconnect
     await connect();
   }
 
@@ -113,6 +109,11 @@ class RealtimeService {
   void joinRoom(String roomId) {
     _currentRoomId = roomId;
     _send({'type': 'room.join', 'room_id': roomId});
+  }
+
+  /// Clears the current room — call when leaving a room screen
+  void clearRoom() {
+    _currentRoomId = null;
   }
 
   void leaveRoom(String roomId) {
@@ -185,6 +186,18 @@ class RealtimeService {
 
   void sendPkInvite(String targetRoomId) {
     _send({'type': 'pk.invite', 'target_room_id': targetRoomId});
+  }
+
+  void sendPkInviteToUser(String roomId, int targetUserId) {
+    _send({
+      'type':           'pk.invite_user',
+      'room_id':        roomId,
+      'target_user_id': targetUserId,
+    });
+  }
+
+  void sendPkInviteToFollowers(String roomId) {
+    _send({'type': 'pk.invite_followers', 'room_id': roomId});
   }
 
   void respondPk(String pkSessionId, bool accepted) {

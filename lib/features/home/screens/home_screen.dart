@@ -8,6 +8,8 @@ import 'package:shimmer/shimmer.dart';
 
 import '../../../core/models/live_room.dart';
 import '../bloc/home_bloc.dart';
+import '../../auth/bloc/auth_bloc.dart';
+import '../../notifications/bloc/notification_bloc.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -135,6 +137,44 @@ class _AppBar extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
+                  // Notification bell with badge
+                  BlocBuilder<NotificationBloc, NotificationState>(
+                    builder: (ctx, notifState) => Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.notifications_outlined,
+                              color: Colors.white70),
+                          onPressed: () => ctx.push('/notifications'),
+                        ),
+                        if (notifState.unreadCount > 0)
+                          Positioned(
+                            right: 6,
+                            top:   6,
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFE74C3C),
+                                shape: BoxShape.circle,
+                              ),
+                              constraints: const BoxConstraints(
+                                  minWidth: 16, minHeight: 16),
+                              child: Text(
+                                notifState.unreadCount > 99
+                                    ? '99+'
+                                    : notifState.unreadCount.toString(),
+                                style: const TextStyle(
+                                  color:      Colors.white,
+                                  fontSize:   9,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   IconButton(
                     icon: const Icon(Icons.search, color: Colors.white70),
                     onPressed: () => showModalBottomSheet(
@@ -152,10 +192,23 @@ class _AppBar extends StatelessWidget {
                   ),
                   GestureDetector(
                     onTap: () => context.push('/profile/me'),
-                    child: const CircleAvatar(
-                      radius:          16,
-                      backgroundColor: Color(0xFF6C3483),
-                      child: Icon(Icons.person, size: 18, color: Colors.white),
+                    child: BlocBuilder<AuthBloc, AuthState>(
+                      builder: (_, authState) {
+                        final avatarUrl = authState is AuthAuthenticated
+                            ? authState.user.avatarUrl
+                            : null;
+                        return CircleAvatar(
+                          radius:          16,
+                          backgroundColor: const Color(0xFF6C3483),
+                          backgroundImage: avatarUrl != null
+                              ? NetworkImage(avatarUrl)
+                              : null,
+                          child: avatarUrl == null
+                              ? const Icon(Icons.person,
+                                  size: 18, color: Colors.white)
+                              : null,
+                        );
+                      },
                     ),
                   ),
                 ],
