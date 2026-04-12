@@ -148,6 +148,51 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       _agora.onJoinedChannel = () => add(AgoraJoinedEvent());
       _agora.onUserJoined    = (u) => add(AgoraRemoteUserJoinedEvent(u));
       _agora.onUserOffline   = (u) => add(AgoraRemoteUserLeftEvent(u));
+      _agora.onUserSpeaking = (uid) {
+
+  final seats = List<RoomSeat>.from(state.seats);
+
+  for (var i = 0; i < seats.length; i++) {
+
+    final seat = seats[i];
+
+    // ignore empty seats
+    if (seat.agoraUid == null) continue;
+
+    // match agora uid
+    if (seat.agoraUid == uid) {
+
+      // DO NOT show speaking if muted
+      if (seat.isMuted) {
+        return;
+      }
+
+      seats[i] = seat.copyWith(isSpeaking: true);
+
+      emit(state.copyWith(seats: seats));
+
+      Future.delayed(const Duration(milliseconds: 600), () {
+
+        if (!isClosed) {
+
+          final resetSeats = List<RoomSeat>.from(state.seats);
+
+          final currentSeat = resetSeats[i];
+
+          if (currentSeat.agoraUid == uid) {
+            resetSeats[i] = currentSeat.copyWith(isSpeaking: false);
+            emit(state.copyWith(seats: resetSeats));
+          }
+
+        }
+
+      });
+
+      break;
+    }
+  }
+
+};
 
       if (token != null && channel != null) {
         await _agora.joinChannel(
@@ -218,7 +263,34 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         emit(state.copyWith(chatMessages: existing));
 
       case 'gift.animation':
-        emit(state.copyWith(activeGift: GiftAnimation.fromJson(ev.data)));
+
+          // show animation
+          final animation = GiftAnimation.fromJson(ev.data);
+
+          final targetUserId = ev.data['target_user_id']?.toString();
+          final coins = (ev.data['coins'] ?? 0) as int;
+
+          final seats = List<RoomSeat>.from(state.seats);
+
+          if (targetUserId != null) {
+            for (var i = 0; i < seats.length; i++) {
+              if (seats[i].userId == targetUserId) {
+
+                seats[i] = seats[i].copyWith(
+                  giftCoins: seats[i].giftCoins + coins,
+                );
+
+                break;
+              }
+            }
+          }
+
+          emit(state.copyWith(
+            activeGift: animation,
+            seats: seats,
+          ));
+
+        break;
 
       case 'user.joined':
         emit(state.copyWith(viewerCount: state.viewerCount + 1));
@@ -243,6 +315,25 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
       case 'seat.vacated':
         _clearSeat(ev.data, emit);
+
+      case 'seat.muted':
+
+          final index = ev.data['seat_index'] as int? ?? -1;
+          final muted = ev.data['is_muted'] as bool? ?? false;
+
+          if (index >= 0 && index < state.seats.length) {
+
+            final seats = List<RoomSeat>.from(state.seats);
+
+            seats[index] = seats[index].copyWith(
+              isMuted: muted,
+            );
+
+            emit(state.copyWith(seats: seats));
+
+          }
+
+        break;
 
       case 'seat.response':
         // Viewer got approved — promote to broadcaster
@@ -328,17 +419,18 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
       case 'pk.clear':
         // Rejoin original room channel after PK ends
-        if (state.isHost && state.channelId != null && state.agoraToken != null) {
+        if (state.channelId != null && state.agoraToken != null) {
           final channelId = state.channelId!;
           final token     = state.agoraToken!;
           final uid       = state.hostUid ?? int.tryParse(state.currentUserId) ?? 0;
+          bool amIHost = state.isHost;
           Future.microtask(() async {
             await _agora.leaveChannel();
             await _agora.joinChannel(
               token:     token,
               channelId: channelId,
               uid:       uid,
-              isHost:    true,
+              isHost:    amIHost,
             );
           });
         }

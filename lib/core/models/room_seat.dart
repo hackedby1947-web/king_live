@@ -5,14 +5,20 @@ class RoomSeat {
   final String? avatarUrl;
   final bool isMuted;
   final bool isLocked;
+  final bool isSpeaking;   // NEW
+  final int giftCoins;
+  final int? agoraUid; 
 
   const RoomSeat({
     required this.index,
     this.userId,
     this.username,
     this.avatarUrl,
+    this.agoraUid,
     this.isMuted = false,
     this.isLocked = false,
+    this.isSpeaking = false,
+    this.giftCoins = 0,
   });
 
   factory RoomSeat.empty(int index) => RoomSeat(index: index);
@@ -24,6 +30,7 @@ class RoomSeat {
         avatarUrl: j['avatar_url'] as String?,
         isMuted:   j['is_muted'] as bool? ?? false,
         isLocked:  j['is_locked'] as bool? ?? false,
+        agoraUid:  j['agora_uid'] as int?,
       );
 
   RoomSeat copyWith({
@@ -32,13 +39,19 @@ class RoomSeat {
     String? avatarUrl,
     bool? isMuted,
     bool? isLocked,
+    bool? isSpeaking,
+    int? giftCoins,
+    int? agoraUid,
   }) =>
       RoomSeat(
         index:     index,
         userId:    userId ?? this.userId,
         username:  username ?? this.username,
         avatarUrl: avatarUrl ?? this.avatarUrl,
+        agoraUid: agoraUid ?? this.agoraUid,
         isMuted:   isMuted ?? this.isMuted,
         isLocked:  isLocked ?? this.isLocked,
+        isSpeaking: isSpeaking ?? this.isSpeaking,
+        giftCoins: giftCoins ?? this.giftCoins,
       );
 }

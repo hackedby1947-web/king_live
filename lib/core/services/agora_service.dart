@@ -11,24 +11,25 @@ class AgoraService {
 
   ValueChanged<int>?    onUserJoined;
   ValueChanged<int>?    onUserOffline;
+  ValueChanged<int>?    onUserSpeaking;   // NEW
   VoidCallback?         onJoinedChannel;
   ValueChanged<String>? onError;
 
-  RtcEngine? get engine       => _engine;
-  bool       get isInitialized => _initialized;
-  bool       get inChannel     => _inChannel;
+  RtcEngine? get engine        => _engine;
+  bool get isInitialized       => _initialized;
+  bool get inChannel           => _inChannel;
 
-  // ── Init ──────────────────────────────────────────────────────────────────
+  // ───────────────── INIT ─────────────────
 
   Future<void> initialize({required bool isVideo}) async {
     if (_initialized) return;
 
-    // 1. Request permissions FIRST — before creating engine
     if (isVideo) {
       final statuses = await [
         Permission.camera,
         Permission.microphone,
       ].request();
+
       if (statuses[Permission.camera] != PermissionStatus.granted ||
           statuses[Permission.microphone] != PermissionStatus.granted) {
         throw Exception('Camera and microphone permissions are required.');
@@ -40,85 +41,118 @@ class AgoraService {
       }
     }
 
-    // 2. Create engine
     _engine = createAgoraRtcEngine();
 
-    // 3. Initialize with app ID
-    await _engine!.initialize(RtcEngineContext(
-      appId:          ApiConstants.agoraAppId,
-      channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
-      logConfig:      const LogConfig(
-        level: LogLevel.logLevelWarn,
+    await _engine!.initialize(
+      RtcEngineContext(
+        appId: ApiConstants.agoraAppId,
+        channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+        logConfig: const LogConfig(level: LogLevel.logLevelWarn),
       ),
-    ));
+    );
 
-    // 4. Register event handler
-    _engine!.registerEventHandler(RtcEngineEventHandler(
-      onJoinChannelSuccess: (connection, elapsed) {
-        debugPrint('[Agora] Joined channel: ${connection.channelId}');
-        _inChannel = true;
-        onJoinedChannel?.call();
-      },
-      onLeaveChannel: (connection, stats) {
-        debugPrint('[Agora] Left channel');
-        _inChannel = false;
-      },
-      onUserJoined: (connection, remoteUid, elapsed) {
-        debugPrint('[Agora] Remote user joined: $remoteUid');
-        onUserJoined?.call(remoteUid);
-      },
-      onUserOffline: (connection, remoteUid, reason) {
-        debugPrint('[Agora] Remote user offline: $remoteUid');
-        onUserOffline?.call(remoteUid);
-      },
-      onError: (err, msg) {
-        debugPrint('[Agora] Error: $err — $msg');
-        onError?.call(msg);
-      },
-      onTokenPrivilegeWillExpire: (connection, token) {
-        debugPrint('[Agora] Token will expire');
-      },
-    ));
+    // EVENT HANDLERS
+    _engine!.registerEventHandler(
+      RtcEngineEventHandler(
 
-    // 5. Enable video or audio
+        onJoinChannelSuccess: (connection, elapsed) {
+          debugPrint('[Agora] Joined channel: ${connection.channelId}');
+          _inChannel = true;
+          onJoinedChannel?.call();
+        },
+
+        onLeaveChannel: (connection, stats) {
+          debugPrint('[Agora] Left channel');
+          _inChannel = false;
+        },
+
+        onUserJoined: (connection, remoteUid, elapsed) {
+          debugPrint('[Agora] Remote joined: $remoteUid');
+          onUserJoined?.call(remoteUid);
+        },
+
+        onUserOffline: (connection, remoteUid, reason) {
+          debugPrint('[Agora] Remote left: $remoteUid');
+          onUserOffline?.call(remoteUid);
+        },
+
+        // 🔥 SPEAKING DETECTION
+        onAudioVolumeIndication: (connection, speakers, speakerNumber, totalVolume) {
+
+  for (final speaker in speakers) {
+
+    if (speaker.volume! > 30) {
+      debugPrint('[Agora] speaking uid=${speaker.uid}');
+      onUserSpeaking?.call(speaker.uid ?? 0);
+    }
+
+  }
+
+},
+
+        onError: (err, msg) {
+          debugPrint('[Agora] Error: $err — $msg');
+          onError?.call(msg);
+        },
+
+        onTokenPrivilegeWillExpire: (connection, token) {
+          debugPrint('[Agora] Token will expire');
+        },
+
+      ),
+    );
+
+    // ENABLE AUDIO / VIDEO
+
     if (isVideo) {
       await _engine!.enableVideo();
       await _engine!.enableAudio();
-      // Configure video encoder
-      await _engine!.setVideoEncoderConfiguration(const VideoEncoderConfiguration(
-        dimensions:  VideoDimensions(width: 960, height: 540),
-        frameRate:   30,
-        bitrate:     0,           // 0 = standard bitrate
-        orientationMode: OrientationMode.orientationModeAdaptive,
-        degradationPreference: DegradationPreference.maintainBalanced,
-      ));
+
+      await _engine!.setVideoEncoderConfiguration(
+        const VideoEncoderConfiguration(
+          dimensions: VideoDimensions(width: 960, height: 540),
+          frameRate: 30,
+          bitrate: 0,
+          orientationMode: OrientationMode.orientationModeAdaptive,
+          degradationPreference: DegradationPreference.maintainBalanced,
+        ),
+      );
     } else {
       await _engine!.disableVideo();
       await _engine!.enableAudio();
+
       await _engine!.setAudioProfile(
-        profile:  AudioProfileType.audioProfileMusicHighQualityStereo,
+        profile: AudioProfileType.audioProfileMusicHighQualityStereo,
         scenario: AudioScenarioType.audioScenarioChatroom,
       );
     }
 
+    // ENABLE SPEAKING DETECTION
+    await _engine!.enableAudioVolumeIndication(
+      interval: 200,
+      smooth: 3,
+      reportVad: true,
+    );
+
     _initialized = true;
+
     debugPrint('[Agora] Initialized. isVideo=$isVideo');
   }
 
-  // ── Join channel ──────────────────────────────────────────────────────────
+  // ───────────────── JOIN CHANNEL ─────────────────
 
   Future<void> joinChannel({
     required String token,
     required String channelId,
-    required int    uid,
-    required bool   isHost,
+    required int uid,
+    required bool isHost,
   }) async {
+
     if (!_initialized || _engine == null) {
       debugPrint('[Agora] Cannot join — not initialized');
       return;
     }
 
-    // Set role BEFORE joining
     await _engine!.setClientRole(
       role: isHost
           ? ClientRoleType.clientRoleBroadcaster
@@ -126,24 +160,21 @@ class AgoraService {
     );
 
     await _engine!.joinChannel(
-      token:     token,
+      token: token,
       channelId: channelId,
-      uid:       uid,
+      uid: uid,
       options: ChannelMediaOptions(
-        channelProfile:        ChannelProfileType.channelProfileLiveBroadcasting,
-        clientRoleType:        isHost
+        channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+        clientRoleType: isHost
             ? ClientRoleType.clientRoleBroadcaster
             : ClientRoleType.clientRoleAudience,
-        // Host publishes
-        publishCameraTrack:      isHost,
-        publishMicrophoneTrack:  isHost,
-        // Everyone subscribes
+        publishCameraTrack: isHost,
+        publishMicrophoneTrack: isHost,
         autoSubscribeAudio: true,
         autoSubscribeVideo: true,
       ),
     );
 
-    // Start local preview only for host
     if (isHost) {
       await _engine!.startPreview();
     }
@@ -151,7 +182,7 @@ class AgoraService {
     debugPrint('[Agora] joinChannel called. channel=$channelId uid=$uid isHost=$isHost');
   }
 
-  // ── Controls ──────────────────────────────────────────────────────────────
+  // ───────────────── CONTROLS ─────────────────
 
   Future<void> muteLocalAudio(bool muted) async {
     await _engine?.muteLocalAudioStream(muted);
@@ -159,6 +190,7 @@ class AgoraService {
 
   Future<void> muteLocalVideo(bool muted) async {
     await _engine?.muteLocalVideoStream(muted);
+
     if (muted) {
       await _engine?.stopPreview();
     } else {
@@ -180,14 +212,16 @@ class AgoraService {
           ? ClientRoleType.clientRoleBroadcaster
           : ClientRoleType.clientRoleAudience,
     );
-    // Update publish options
-    await _engine?.updateChannelMediaOptions(ChannelMediaOptions(
-      publishCameraTrack:     isHost,
-      publishMicrophoneTrack: isHost,
-      clientRoleType: isHost
-          ? ClientRoleType.clientRoleBroadcaster
-          : ClientRoleType.clientRoleAudience,
-    ));
+
+    await _engine?.updateChannelMediaOptions(
+      ChannelMediaOptions(
+        publishCameraTrack: isHost,
+        publishMicrophoneTrack: isHost,
+        clientRoleType: isHost
+            ? ClientRoleType.clientRoleBroadcaster
+            : ClientRoleType.clientRoleAudience,
+      ),
+    );
   }
 
   Future<void> leaveChannel() async {
@@ -204,20 +238,17 @@ class AgoraService {
     await _engine?.stopPreview();
   }
 
-  // ── Video view builders ───────────────────────────────────────────────────
-  // NOTE: These return widgets — call them only after isInitialized == true
-  // and inside a StatefulWidget that rebuilds on state change.
+  // ───────────────── VIDEO VIEWS ─────────────────
 
   Widget localVideoView() {
     if (_engine == null) return const SizedBox.shrink();
+
     return AgoraVideoView(
       controller: VideoViewController(
         rtcEngine: _engine!,
         canvas: const VideoCanvas(
-          uid:        0,
+          uid: 0,
           renderMode: RenderModeType.renderModeHidden,
-          // Local preview is mirrored so the host sees themselves
-          // naturally (like a mirror) — viewers see the correct orientation
           mirrorMode: VideoMirrorModeType.videoMirrorModeEnabled,
         ),
       ),
@@ -226,13 +257,13 @@ class AgoraService {
 
   Widget remoteVideoView(int uid, String channelId) {
     if (_engine == null) return const SizedBox.shrink();
+
     return AgoraVideoView(
       controller: VideoViewController.remote(
-        rtcEngine:  _engine!,
+        rtcEngine: _engine!,
         canvas: VideoCanvas(
-          uid:        uid,
+          uid: uid,
           renderMode: RenderModeType.renderModeHidden,
-          // Remote video must NOT be mirrored — viewer sees correct orientation
           mirrorMode: VideoMirrorModeType.videoMirrorModeEnabled,
         ),
         connection: RtcConnection(channelId: channelId),
@@ -240,20 +271,25 @@ class AgoraService {
     );
   }
 
-  // ── Dispose ───────────────────────────────────────────────────────────────
+  // ───────────────── DISPOSE ─────────────────
 
   Future<void> dispose() async {
     if (_inChannel) {
       await _engine?.leaveChannel();
     }
+
     await _engine?.release();
-    _engine         = null;
-    _initialized    = false;
-    _inChannel      = false;
+
+    _engine      = null;
+    _initialized = false;
+    _inChannel   = false;
+
     onUserJoined    = null;
     onUserOffline   = null;
+    onUserSpeaking  = null;
     onJoinedChannel = null;
     onError         = null;
+
     debugPrint('[Agora] Disposed');
   }
 }
