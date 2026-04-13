@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/api/gift_api.dart';
@@ -349,6 +350,10 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           ));
         }
 
+        case 'pk.running':
+        emit(state.copyWith(pkBlocked: true));
+        break;
+
       case 'pk.full':
         // We tried to accept but someone else already did
         emit(state.copyWith(clearPkInvite: true));
@@ -533,6 +538,14 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         }
     }
   }
+
+  void showPkRunningMessage(BuildContext context) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text("PK battle in progress. Please wait."),
+    ),
+  );
+}
 
   // ── Chat / Gift ───────────────────────────────────────────────────────────
 

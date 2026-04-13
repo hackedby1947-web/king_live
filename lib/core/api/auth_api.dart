@@ -42,6 +42,22 @@ class AuthApi {
     );
   }
 
+  Future<List<AppUser>> getFollowers(String userId) async {
+  final res = await _client.get('/users/$userId/followers') as List;
+
+  return res
+      .map((e) => AppUser.fromJson(e as Map<String, dynamic>))
+      .toList();
+}
+
+Future<List<AppUser>> getFollowing(String userId) async {
+  final res = await _client.get('/users/$userId/following') as List;
+
+  return res
+      .map((e) => AppUser.fromJson(e as Map<String, dynamic>))
+      .toList();
+}
+
   Future<void> sendOtp(String phone) async {
     await _client.post('/auth/otp/send', data: {'phone': phone});
   }

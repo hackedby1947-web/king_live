@@ -84,8 +84,23 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           p.pendingCallRequest  != c.pendingCallRequest ||
           p.callRequestPending  != c.callRequestPending ||
           p.callFeedback        != c.callFeedback ||
-          p.pendingPkInvite    != c.pendingPkInvite,
+          p.pendingPkInvite     != c.pendingPkInvite ||
+          p.pkBlocked           != c.pkBlocked,
       listener: (ctx, state) {
+        //Pk block check
+        // if (state.pkBlocked) {
+
+        //     ScaffoldMessenger.of(ctx).showSnackBar(
+        //       const SnackBar(
+        //         content: Text("PK battle in progress. Please wait."),
+        //       ),
+        //     );
+
+        //     //context.go('/home');
+
+        //   }
+
+
         // Seat request popup for host
         final seatReq = state.pendingSeatRequest;
         if (seatReq != null && state.isHost) {

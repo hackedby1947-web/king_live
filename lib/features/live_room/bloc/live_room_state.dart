@@ -10,6 +10,7 @@ class CallParticipant {
   final String? avatarUrl;
   final bool    isMuted;
   final bool    isCameraOff;
+  
 
   const CallParticipant({
     required this.uid,
@@ -18,6 +19,7 @@ class CallParticipant {
     this.avatarUrl,
     this.isMuted      = false,
     this.isCameraOff  = false,
+    //this.pkBlocked = false,
   });
 
   CallParticipant copyWith({bool? isMuted, bool? isCameraOff}) =>
@@ -28,6 +30,7 @@ class CallParticipant {
         avatarUrl:   avatarUrl,
         isMuted:     isMuted     ?? this.isMuted,
         isCameraOff: isCameraOff ?? this.isCameraOff,
+       //pkBlocked: pkBlocked,
       );
 }
 
@@ -92,6 +95,7 @@ class LiveRoomState {
   final List<CallParticipant> callParticipants; // max 3
   final bool                  isMeInCall;       // current viewer is in call
   final CallRequest?          pendingCallRequest; // for host dialog
+  final bool pkBlocked;
 
   const LiveRoomState({
     this.roomId             = '',
@@ -131,6 +135,7 @@ class LiveRoomState {
     this.callParticipants      = const [],
     this.isMeInCall            = false,
     this.pendingCallRequest,
+    this.pkBlocked = false,
   });
 
   LiveRoomState copyWith({
@@ -177,9 +182,11 @@ class LiveRoomState {
     bool?                  isMeInCall,
     CallRequest?           pendingCallRequest,
     bool                   clearCallRequest = false,
+    bool?                  pkBlocked,
   }) =>
       LiveRoomState(
         roomId:             roomId             ?? this.roomId,
+        pkBlocked:          pkBlocked          ?? this.pkBlocked,
         isHost:             isHost             ?? this.isHost,
         roomType:           roomType           ?? this.roomType,
         isLoading:          isLoading          ?? this.isLoading,

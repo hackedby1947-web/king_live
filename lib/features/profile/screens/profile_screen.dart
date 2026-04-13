@@ -90,6 +90,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Positioned(
                           top: 0, left: 0, right: 0, bottom: 44,
                           child: _CoverPhoto(
+                            
                             coverUrl:    user.coverUrl,
                             isMe:        state.isMe,
                             isUploading: state.uploadingField == 'cover',
@@ -164,7 +165,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ],
                             ),
                             const SizedBox(height: 2),
-                            Text('@${user.username}',
+                            Text('ID: ${user.id + 100000}',
                                 style: const TextStyle(
                                     color: Colors.white54, fontSize: 13)),
                             if (user.bio != null &&
@@ -185,8 +186,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
                                 gradient: const LinearGradient(colors: [
-                                  Color(0xFF6C3483),
-                                  Color(0xFF9B59B6)
+                                  Color.fromARGB(255, 183, 30, 214),
+                                  Color.fromARGB(255, 137, 2, 87)
                                 ]),
                                 borderRadius: BorderRadius.circular(10),
                               ),
@@ -212,12 +213,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             _StatPill(
                                 label: 'Followers',
                                 value: _fmt(user.followerCount)),
+                                
+                                
                             const SizedBox(width: 10),
                             _StatPill(
                                 label: 'Following',
                                 value: _fmt(user.followingCount)),
+                                
                             const SizedBox(width: 10),
-                            _StatPill(
+                            const _StatPill(
                                 label: 'Streams',
                                 value: '—'),
                           ],
@@ -728,33 +732,54 @@ class _ActionButtons extends StatelessWidget {
 class _StatPill extends StatelessWidget {
   final String label;
   final String value;
-  const _StatPill({required this.label, required this.value});
+  final VoidCallback? onTap;
+
+  const _StatPill({
+    required this.label,
+    required this.value,
+    this.onTap,
+  });
 
   @override
-  Widget build(BuildContext context) => Expanded(
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      //color: Colors.transparent,
+      onTap: onTap,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
-            color:        const Color(0xFF1A1035),
+            color: const Color(0xFF1A1035),
             borderRadius: BorderRadius.circular(12),
-            border:       Border.all(color: const Color(0xFF2D1B4E)),
+            border: Border.all(color: const Color(0xFF2D1B4E)),
           ),
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(value,
-                  style: const TextStyle(
-                    color:      Colors.white,
-                    fontSize:   17,
-                    fontWeight: FontWeight.bold,
-                  )),
+              Text(
+                value,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               const SizedBox(height: 2),
-              Text(label,
-                  style: const TextStyle(
-                      color: Colors.white54, fontSize: 11)),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white54,
+                  fontSize: 11,
+                ),
+              ),
             ],
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _WalletCard extends StatelessWidget {
