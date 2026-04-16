@@ -74,6 +74,7 @@ class LiveRoomState {
   final SeatRequest?        pendingSeatRequest; // incoming seat request for host
   final Map<String, dynamic>? host;
   final int          viewerCount;
+  final List<Map<String, dynamic>> activeViewers; // live viewer list
   final String?      channelId;
   final String?      agoraToken;
   final int?         hostUid;
@@ -94,6 +95,7 @@ class LiveRoomState {
   // ── Video call co-broadcasters ────────────────────────────────────────────
   final List<CallParticipant> callParticipants; // max 3
   final bool                  isMeInCall;       // current viewer is in call
+  final bool                  seatRequestPending; // viewer waiting for host response
   final CallRequest?          pendingCallRequest; // for host dialog
   final bool pkBlocked;
 
@@ -116,6 +118,7 @@ class LiveRoomState {
     this.pendingSeatRequest,
     this.host,
     this.viewerCount        = 0,
+    this.activeViewers      = const [],
     this.channelId,
     this.agoraToken,
     this.hostUid,
@@ -134,6 +137,7 @@ class LiveRoomState {
     this.pendingPkInvite,
     this.callParticipants      = const [],
     this.isMeInCall            = false,
+    this.seatRequestPending    = false,
     this.pendingCallRequest,
     this.pkBlocked = false,
   });
@@ -160,6 +164,7 @@ class LiveRoomState {
     bool                  clearSeatRequest = false,
     Map<String, dynamic>? host,
     int?          viewerCount,
+    List<Map<String, dynamic>>? activeViewers,
     String?       channelId,
     String?       agoraToken,
     int?          hostUid,
@@ -180,6 +185,7 @@ class LiveRoomState {
     bool          clearPkInvite = false,
     List<CallParticipant>? callParticipants,
     bool?                  isMeInCall,
+    bool?                  seatRequestPending,
     CallRequest?           pendingCallRequest,
     bool                   clearCallRequest = false,
     bool?                  pkBlocked,
@@ -205,6 +211,7 @@ class LiveRoomState {
             : (pendingSeatRequest ?? this.pendingSeatRequest),
         host:               host               ?? this.host,
         viewerCount:        viewerCount        ?? this.viewerCount,
+        activeViewers:      activeViewers      ?? this.activeViewers,
         channelId:          channelId          ?? this.channelId,
         agoraToken:         agoraToken         ?? this.agoraToken,
         hostUid:            hostUid            ?? this.hostUid,
@@ -223,6 +230,7 @@ class LiveRoomState {
         pendingPkInvite:     clearPkInvite ? null : (pendingPkInvite ?? this.pendingPkInvite),
         callParticipants:   callParticipants   ?? this.callParticipants,
         isMeInCall:         isMeInCall         ?? this.isMeInCall,
+        seatRequestPending: seatRequestPending ?? this.seatRequestPending,
         pendingCallRequest: clearCallRequest ? null
             : (pendingCallRequest ?? this.pendingCallRequest),
       );

@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:king_live/features/profile/widgets/followers_sheet.dart';
 
 import '../bloc/profile_bloc.dart';
 
@@ -211,14 +212,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         child: Row(
                           children: [
                             _StatPill(
-                                label: 'Followers',
-                                value: _fmt(user.followerCount)),
-                                
-                                
+                              label: 'Followers',
+                              value: _fmt(user.followerCount),
+                              onTap: () => showModalBottomSheet(
+                                context:            ctx,
+                                isScrollControlled: true,
+                                backgroundColor:    Colors.transparent,
+                                builder: (_) => FollowersSheet(
+                                  userId:      user.id.toString(),
+                                  isFollowers: true,
+                                ),
+                              ),
+                            ),
                             const SizedBox(width: 10),
                             _StatPill(
-                                label: 'Following',
-                                value: _fmt(user.followingCount)),
+                              label: 'Following',
+                              value: _fmt(user.followingCount),
+                              onTap: () => showModalBottomSheet(
+                                context:            ctx,
+                                isScrollControlled: true,
+                                backgroundColor:    Colors.transparent,
+                                builder: (_) => FollowersSheet(
+                                  userId:      user.id.toString(),
+                                  isFollowers: false,
+                                ),
+                              ),
+                            ),
                                 
                             const SizedBox(width: 10),
                             const _StatPill(
@@ -749,7 +768,7 @@ class _StatPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 40),
           decoration: BoxDecoration(
             color: const Color(0xFF1A1035),
             borderRadius: BorderRadius.circular(12),

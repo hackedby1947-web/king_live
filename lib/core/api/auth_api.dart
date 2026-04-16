@@ -42,21 +42,18 @@ class AuthApi {
     );
   }
 
-  Future<List<AppUser>> getFollowers(String userId) async {
-  final res = await _client.get('/users/$userId/followers') as List;
+  /// Returns raw maps so caller gets is_following field
+  Future<List<Map<String, dynamic>>> getFollowers(String userId) async {
+    final res = await _client.get('/users/$userId/followers');
+    final list = res is List ? res : (res as Map)['data'] as List? ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
 
-  return res
-      .map((e) => AppUser.fromJson(e as Map<String, dynamic>))
-      .toList();
-}
-
-Future<List<AppUser>> getFollowing(String userId) async {
-  final res = await _client.get('/users/$userId/following') as List;
-
-  return res
-      .map((e) => AppUser.fromJson(e as Map<String, dynamic>))
-      .toList();
-}
+  Future<List<Map<String, dynamic>>> getFollowing(String userId) async {
+    final res = await _client.get('/users/$userId/following');
+    final list = res is List ? res : (res as Map)['data'] as List? ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
 
   Future<void> sendOtp(String phone) async {
     await _client.post('/auth/otp/send', data: {'phone': phone});
@@ -96,6 +93,10 @@ Future<List<AppUser>> getFollowing(String userId) async {
     return AppUser.fromJson(res);
   }
 
+  Future<void> updateDeviceToken(String token) async {
+    await _client.post('/auth/device-token', data: {'device_token': token});
+  }
+
   Future<void> followUser(String userId) async {
     await _client.post('/users/$userId/follow');
   }
@@ -104,7 +105,7 @@ Future<List<AppUser>> getFollowing(String userId) async {
     await _client.delete('/users/$userId/follow');
   }
 
-  Future<void> updateDeviceToken(String token) async {
-    await _client.post('/auth/device-token', data: {'device_token': token});
-  }
+  // Future<void> updateDeviceToken(String token) async {
+  //   await _client.post('/auth/device-token', data: {'device_token': token});
+  // }
 }

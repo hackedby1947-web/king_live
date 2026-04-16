@@ -1,8 +1,13 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/di/injection.dart';
+import '../../../core/api/auth_api.dart';
+import '../../../core/api/room_api.dart';
 import '../bloc/live_room_bloc.dart';
 import '../../../core/services/agora_service.dart';
 import '../widgets/audio_seat_board.dart';
@@ -272,6 +277,39 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           ),
         ),
 
+        // ── Seat request pending indicator (viewer side) ───────────────────
+        if (state.seatRequestPending)
+          Positioned(
+            top:  MediaQuery.of(ctx).padding.top + 64,
+            left: 0, right: 0,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color:        Colors.black87,
+                  borderRadius: BorderRadius.circular(20),
+                  border:       Border.all(color: const Color(0xFF6C3483)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 14, height: 14,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFFFFD700)),
+                    ),
+                    SizedBox(width: 10),
+                    Text('Waiting for host to accept…',
+                        style: TextStyle(
+                            color: Colors.white70, fontSize: 13)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
         // ── Audio party seat board ────────────────────────────────────────
         if (state.roomType == RoomType.audioBoard)
           Positioned(
@@ -358,10 +396,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             isCameraOff:    state.isCameraOff,
             isVideoRoom:    state.roomType == RoomType.video,
             onChat:         () => _openChat(ctx),
-            onGift:         state.pkSession == null
+            onGift: (state.pkSession == null || state.roomType == RoomType.audioBoard)
                 ? () => _openGifts(ctx, state)
                 : null,
-            onShare:        () {},
+            onShare: () {
+              final roomId = state.roomId;
+              final title  = state.host?['display_name'] as String? ?? 'King Live';
+              Share.share(
+                '🔴 $title is live! Join the stream:\nkinglive://live/$roomId',
+                subject: 'Watch $title on King Live',
+              );
+            },
             onToggleMute:   () =>
                 ctx.read<LiveRoomBloc>().add(ToggleMuteEvent()),
             onToggleCamera: () =>
@@ -372,7 +417,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             onBeauty: (state.isHost && state.roomType == RoomType.video)
                 ? () => _openBeauty(ctx)
                 : null,
-            onPk: (state.isHost && state.callParticipants.isEmpty && state.pkSession == null)
+            onPk: (state.isHost &&
+                    state.callParticipants.isEmpty &&
+                    state.pkSession == null &&
+                    state.roomType != RoomType.audioBoard)
                 ? () => _openPkDialog(ctx, state)
                 : null,
             onFollow: !state.isHost
@@ -467,9 +515,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
     // If viewing someone else's stream, hostId is correct
     // If host, they can't gift themselves — target is 0 (will be ignored)
     // Actually for host gifting during non-PK: use the remote host UID if available
-    final targetId = state.isHost
-        ? (state.remoteHostUid ?? 0)
-        : hostId;
+    // In audio party, host can gift anyone — use hostId as target (room owner)
+    // For viewers, gift the room host
+    // For host in video PK, gift opponent
+    int targetId;
+    if (state.roomType == RoomType.audioBoard) {
+      // Audio party: always gift the room host (even if you are host, gift goes to room)
+      targetId = hostId;
+    } else if (state.isHost) {
+      targetId = state.remoteHostUid ?? 0;
+    } else {
+      targetId = hostId;
+    }
     if (targetId == 0) return;
     showModalBottomSheet(
       context:            ctx,
@@ -629,6 +686,18 @@ class _TopBar extends StatelessWidget {
   final VoidCallback  onClose;
   const _TopBar({required this.state, required this.onClose});
 
+  void _showViewers(BuildContext context, LiveRoomState state) {
+    showModalBottomSheet(
+      context:            context,
+      isScrollControlled: true,
+      backgroundColor:    Colors.transparent,
+      builder: (_) => _ViewersSheet(
+        currentUserId: state.currentUserId,
+        roomId:        state.roomId,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -688,29 +757,32 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
-          // Viewer count — prominent, visible to both host and viewer
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color:        Colors.black54,
-              borderRadius: BorderRadius.circular(14),
-              border:       Border.all(color: Colors.white12),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.remove_red_eye_outlined,
-                    color: Color(0xFFFFD700), size: 13),
-                const SizedBox(width: 4),
-                Text(
-                  _fmtCount(state.viewerCount),
-                  style: const TextStyle(
-                    color:      Colors.white,
-                    fontSize:   12,
-                    fontWeight: FontWeight.bold,
+          // Viewer count — tappable to see who's watching
+          GestureDetector(
+            onTap: () => _showViewers(context, state),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color:        Colors.black54,
+                borderRadius: BorderRadius.circular(14),
+                border:       Border.all(color: Colors.white12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.remove_red_eye_outlined,
+                      color: Color(0xFFFFD700), size: 13),
+                  const SizedBox(width: 4),
+                  Text(
+                    _fmtCount(state.viewerCount),
+                    style: const TextStyle(
+                      color:      Colors.white,
+                      fontSize:   12,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(width: 6),
@@ -1153,4 +1225,255 @@ class _CallCtrlBtn extends StatelessWidget {
           ],
         ),
       );
+}
+
+// ── Viewers Sheet ─────────────────────────────────────────────────────────────
+
+class _ViewersSheet extends StatefulWidget {
+  final String currentUserId;
+  final String roomId;
+
+  const _ViewersSheet({
+    required this.currentUserId,
+    required this.roomId,
+  });
+
+  @override
+  State<_ViewersSheet> createState() => _ViewersSheetState();
+}
+
+class _ViewersSheetState extends State<_ViewersSheet> {
+  final _roomApi = getIt<RoomApi>();
+
+  List<Map<String, dynamic>> _viewers    = [];
+  bool                       _loading    = true;
+  final Map<String, bool>    _followState  = {};
+  final Set<String>          _loadingUsers = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadViewers();
+  }
+
+  Future<void> _loadViewers() async {
+    setState(() => _loading = true);
+    try {
+      final list = await _roomApi.getRoomViewers(widget.roomId);
+      setState(() {
+        _viewers = list;
+        for (final v in list) {
+          final id = v['user_id']?.toString() ?? v['id']?.toString() ?? '';
+          _followState[id] = v['is_following'] as bool? ?? false;
+        }
+        _loading = false;
+      });
+    } catch (_) {
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _toggleFollow(String userId, bool isFollowing) async {
+    setState(() {
+      _loadingUsers.add(userId);
+      _followState[userId] = !isFollowing;
+    });
+    try {
+      final api = getIt<AuthApi>();
+      if (isFollowing) {
+        await api.unfollowUser(userId);
+      } else {
+        await api.followUser(userId);
+      }
+    } catch (_) {
+      setState(() => _followState[userId] = isFollowing);
+    }
+    setState(() => _loadingUsers.remove(userId));
+  }
+
+  int _displayId(dynamic id) {
+    final n = int.tryParse(id.toString()) ?? 0;
+    return 100000 + n;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.6,
+      decoration: const BoxDecoration(
+        color:        Color(0xFF1A0A2E),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        children: [
+          // Handle
+          Container(
+            width:  40, height: 4,
+            margin: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+          ),
+
+          // Title
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.remove_red_eye_outlined,
+                  color: Color(0xFFFFD700), size: 16),
+              const SizedBox(width: 6),
+              Text(
+                _loading ? 'Viewers' : '${_viewers.length} Watching',
+                style: const TextStyle(
+                  color: Colors.white, fontSize: 16,
+                  fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Divider(color: Colors.white12),
+
+          // List
+          Expanded(
+            child: _viewers.isEmpty
+                ? const Center(
+                    child: Text('No viewers yet',
+                        style: TextStyle(color: Colors.white38)))
+                : ListView.separated(
+                    padding:     const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 4),
+                    itemCount:   _viewers.length,
+                    separatorBuilder: (_, __) =>
+                        const Divider(color: Colors.white10, height: 1),
+                    itemBuilder: (_, i) {
+                      final v          = _viewers[i];
+                      final id         = v['user_id']?.toString() ??
+                                         v['id']?.toString() ?? '';
+                      final username   = v['username']   as String? ?? '';
+                      final avatarUrl  = v['avatar']     as String? ??
+                                         v['avatar_url'] as String?;
+                      final level      = v['level']      as int? ?? 1;
+                      final isMe       = id == widget.currentUserId;
+                      final isFollowing = _followState[id] ?? false;
+                      final isLoading   = _loadingUsers.contains(id);
+
+                      final fixedAvatar = avatarUrl != null &&
+                              avatarUrl.isNotEmpty
+                          ? (avatarUrl.startsWith('http')
+                              ? avatarUrl
+                              : 'https://$avatarUrl')
+                          : null;
+
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 2),
+                        leading: Stack(
+                          children: [
+                            CircleAvatar(
+                              radius:          20,
+                              backgroundColor: const Color(0xFF2D1B4E),
+                              backgroundImage: fixedAvatar != null
+                                  ? CachedNetworkImageProvider(fixedAvatar)
+                                  : null,
+                              child: fixedAvatar == null
+                                  ? Text(
+                                      username.isNotEmpty
+                                          ? username[0].toUpperCase()
+                                          : '?',
+                                      style: const TextStyle(
+                                          color: Colors.white))
+                                  : null,
+                            ),
+                            // Level badge
+                            Positioned(
+                              bottom: 0, right: 0,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 3, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color:        const Color(0xFF6C3483),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text('$level',
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 8,
+                                        fontWeight: FontWeight.bold)),
+                              ),
+                            ),
+                          ],
+                        ),
+                        title: Text(
+                          username,
+                          style: const TextStyle(
+                            color: Colors.white, fontSize: 13,
+                            fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          'ID: ${_displayId(id)}',
+                          style: const TextStyle(
+                              color: Color(0xFF9B59B6), fontSize: 10)),
+                        trailing: isMe
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color:        Colors.white10,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Text('You',
+                                    style: TextStyle(
+                                        color: Colors.white54,
+                                        fontSize: 11)),
+                              )
+                            : isLoading
+                                ? const SizedBox(
+                                    width: 60, height: 28,
+                                    child: Center(
+                                      child: SizedBox(
+                                        width: 16, height: 16,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Color(0xFFFFD700)),
+                                      ),
+                                    ),
+                                  )
+                                : GestureDetector(
+                                    onTap: () =>
+                                        _toggleFollow(id, isFollowing),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: isFollowing
+                                            ? Colors.white10
+                                            : const Color(0xFF6C3483),
+                                        borderRadius:
+                                            BorderRadius.circular(14),
+                                        border: isFollowing
+                                            ? Border.all(
+                                                color: Colors.white24)
+                                            : null,
+                                      ),
+                                      child: Text(
+                                        isFollowing
+                                            ? 'Following'
+                                            : 'Follow',
+                                        style: TextStyle(
+                                          color: isFollowing
+                                              ? Colors.white54
+                                              : Colors.white,
+                                          fontSize:   11,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
 }

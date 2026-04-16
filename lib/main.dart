@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:app_links/app_links.dart';
+import 'package:go_router/go_router.dart';
 
 import 'core/di/injection.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'core/services/push_notification_service.dart';
 import 'features/auth/bloc/auth_bloc.dart';
 import 'features/notifications/bloc/notification_bloc.dart';
 
@@ -23,11 +26,51 @@ void main() async {
 
   await configureDependencies();
 
+  // Initialize Firebase push notifications
+  await PushNotificationService.initialize();
+
   runApp(const KingLiveApp());
 }
 
-class KingLiveApp extends StatelessWidget {
+class KingLiveApp extends StatefulWidget {
   const KingLiveApp({super.key});
+
+  @override
+  State<KingLiveApp> createState() => _KingLiveAppState();
+}
+
+class _KingLiveAppState extends State<KingLiveApp> {
+  final _appLinks = AppLinks();
+
+  @override
+  void initState() {
+    super.initState();
+    _initDeepLinks();
+  }
+
+  void _initDeepLinks() {
+    // Handle deep links when app is already running
+    _appLinks.uriLinkStream.listen((uri) {
+      _handleDeepLink(uri);
+    });
+
+    // Handle deep link that launched the app
+    _appLinks.getInitialLink().then((uri) {
+      if (uri != null) _handleDeepLink(uri);
+    });
+  }
+
+  void _handleDeepLink(Uri uri) {
+    // Expected format: kinglive://live/{roomId}
+    // or https://luxliveapi.nebulaqueststudios.com/live/{roomId}
+    final segments = uri.pathSegments;
+    if (segments.isNotEmpty && segments[0] == 'live' && segments.length > 1) {
+      final roomId = segments[1];
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        AppRouter.navigatorKey.currentContext?.go('/live/$roomId');
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

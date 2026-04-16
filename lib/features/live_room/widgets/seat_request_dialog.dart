@@ -69,6 +69,7 @@ class SeatRequestDialog extends StatelessWidget {
               Expanded(
                 child: OutlinedButton(
                   onPressed: () {
+                    Navigator.of(context).pop();
                     context.read<LiveRoomBloc>().add(
                           SeatRequestApproveEvent(
                             userId:    request.userId,
@@ -90,6 +91,7 @@ class SeatRequestDialog extends StatelessWidget {
               Expanded(
                 child: ElevatedButton(
                   onPressed: () {
+                    Navigator.of(context).pop();
                     context.read<LiveRoomBloc>().add(
                           SeatRequestApproveEvent(
                             userId:    request.userId,

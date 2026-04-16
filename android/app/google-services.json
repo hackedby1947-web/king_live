@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "270869678243",
+    "project_id": "kinglive-ca24a",
+    "storage_bucket": "kinglive-ca24a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:270869678243:android:1ddd7016e39620ea0e5716",
+        "android_client_info": {
+          "package_name": "com.example.kinglive"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAT9VrQnLV1Pv7XlAeRL76hbYtdDEVY4-c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

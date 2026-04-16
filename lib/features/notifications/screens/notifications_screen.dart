@@ -4,20 +4,30 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
-import '../../../core/di/injection.dart';
 import '../../../core/models/notification_item.dart';
 import '../bloc/notification_bloc.dart';
 
-class NotificationsScreen extends StatelessWidget {
+class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => getIt<NotificationBloc>()..add(LoadNotificationsEvent()),
-      child: const _Body(),
-    );
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Reload from server every time screen opens
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final bloc = context.read<NotificationBloc>();
+      bloc.add(LoadNotificationsEvent());   // fetch latest from server
+      bloc.add(MarkAllReadEvent());          // clear badge
+    });
   }
+
+  @override
+  Widget build(BuildContext context) => const _Body();
 }
 
 class _Body extends StatelessWidget {

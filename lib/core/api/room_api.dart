@@ -66,6 +66,16 @@ class RoomApi {
     await _client.delete('/users/$userId/follow');
   }
 
+  Future<List<Map<String, dynamic>>> getRoomViewers(String roomId) async {
+    try {
+      final res = await _client.get('/rooms/$roomId/viewers');
+      final list = res is List ? res : (res as Map)['viewers'] as List? ?? [];
+      return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<void> heartbeat(String roomId) async {
     await _client.post('/rooms/$roomId/heartbeat');
   }

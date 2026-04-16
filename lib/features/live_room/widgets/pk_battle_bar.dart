@@ -1,16 +1,52 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/models/pk_session.dart';
 
-class PkBattleBar extends StatelessWidget {
+class PkBattleBar extends StatefulWidget {
   final PkSession session;
   const PkBattleBar({super.key, required this.session});
 
   @override
+  State<PkBattleBar> createState() => _PkBattleBarState();
+}
+
+class _PkBattleBarState extends State<PkBattleBar> {
+  late Timer _timer;
+  late int   _remaining;
+
+  @override
+  void initState() {
+    super.initState();
+    _remaining = widget.session.remainingSeconds;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() { if (_remaining > 0) _remaining--; });
+    });
+  }
+
+  @override
+  void didUpdateWidget(PkBattleBar old) {
+    super.didUpdateWidget(old);
+    // Sync with server-updated remaining time if it changes significantly
+    if ((widget.session.remainingSeconds - _remaining).abs() > 5) {
+      setState(() => _remaining = widget.session.remainingSeconds);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final total  = session.scoreA + session.scoreB;
-    final aRatio = total == 0 ? 0.5 : session.scoreA / total;
-    final aPct   = (aRatio * 100).round().clamp(0, 100);
+    final session = widget.session;
+    final total   = session.scoreA + session.scoreB;
+    final aRatio  = total == 0 ? 0.5 : session.scoreA / total;
+    final aPct    = (aRatio * 100).round().clamp(0, 100);
 
     return Container(
       margin:  const EdgeInsets.symmetric(horizontal: 12),
@@ -31,7 +67,7 @@ class PkBattleBar extends StatelessWidget {
                 color:  const Color(0xFFFFD700),
                 isLeft: true,
               )),
-              _VsBadge(remaining: session.remainingSeconds),
+              _VsBadge(remaining: _remaining),
               Expanded(child: _RoomInfo(
                 name:   session.roomBName,
                 avatar: session.roomBAvatar,
@@ -47,7 +83,7 @@ class PkBattleBar extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  flex: aPct,
+                  flex: aPct.clamp(1, 99),
                   child: Container(
                     height: 6,
                     decoration: const BoxDecoration(
@@ -58,7 +94,7 @@ class PkBattleBar extends StatelessWidget {
                   ),
                 ),
                 Expanded(
-                  flex: 100 - aPct,
+                  flex: (100 - aPct).clamp(1, 99),
                   child: Container(
                     height: 6,
                     decoration: const BoxDecoration(
@@ -80,9 +116,9 @@ class PkBattleBar extends StatelessWidget {
 class _RoomInfo extends StatelessWidget {
   final String name;
   final String avatar;
-  final int score;
-  final Color color;
-  final bool isLeft;
+  final int    score;
+  final Color  color;
+  final bool   isLeft;
 
   const _RoomInfo({
     required this.name,
@@ -97,15 +133,12 @@ class _RoomInfo extends StatelessWidget {
     final nameWidget = Text(
       name,
       style: const TextStyle(
-        color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold,
-      ),
+          color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
       overflow: TextOverflow.ellipsis,
     );
     final scoreWidget = Text(
       score.toString(),
-      style: TextStyle(
-        color: color, fontSize: 16, fontWeight: FontWeight.bold,
-      ),
+      style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.bold),
     );
     final avatarWidget = CircleAvatar(
       radius: 16,
@@ -159,17 +192,22 @@ class _VsBadge extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: const Text(
-            'PK',
-            style: TextStyle(
-              color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500,
-            ),
-          ),
+          child: const Text('⚔ PK',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600)),
         ),
         const SizedBox(height: 2),
         Text(
           '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}',
-          style: const TextStyle(color: Colors.white70, fontSize: 10),
+          style: TextStyle(
+            color:      remaining <= 30
+                ? const Color(0xFFE74C3C)
+                : Colors.white70,
+            fontSize:   11,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ],
     );

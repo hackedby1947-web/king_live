@@ -22,10 +22,10 @@ import '../../features/wallet/wallet_screen.dart';
 class AppRouter {
   AppRouter._();
 
-  static final _key = GlobalKey<NavigatorState>();
+  static final navigatorKey = GlobalKey<NavigatorState>();
 
   static final router = GoRouter(
-    navigatorKey:    _key,
+    navigatorKey:    navigatorKey,
     initialLocation: '/',
     redirect: (context, state) {
       // Let splash always run first

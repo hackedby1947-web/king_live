@@ -102,6 +102,19 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
     _realtime.joinRoom(e.roomId);
 
+    // Load current viewers list from API
+    Future.microtask(() async {
+      try {
+        final viewers = await _roomApi.getRoomViewers(e.roomId);
+        if (!isClosed) {
+          add(RealtimeEventReceived(RealtimeEvent(
+            type: 'viewers.loaded',
+            data: {'viewers': viewers},
+          )));
+        }
+      } catch (_) {}
+    });
+
     // Host sends heartbeat every 30s so server knows stream is alive
     if (e.isHost) {
       _roomApi.heartbeat(e.roomId); // immediate first heartbeat
@@ -116,7 +129,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       final roomJson = roomData['room'] as Map<String, dynamic>;
       final type     = _parseType(roomJson['type'] as String? ?? 'video');
       final seats    = List.generate(
-        roomJson['seat_count'] as int? ?? 8,
+        roomJson['seat_count'] as int? ?? 16,
         RoomSeat.empty,
       );
 
@@ -293,12 +306,40 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
         break;
 
+      case 'viewers.loaded':
+        final list = ev.data['viewers'] as List? ?? [];
+        emit(state.copyWith(
+          activeViewers: list
+              .map((v) => Map<String, dynamic>.from(v as Map))
+              .toList(),
+        ));
+
       case 'user.joined':
-        emit(state.copyWith(viewerCount: state.viewerCount + 1));
+        final joined = {
+          'user_id':  ev.data['user_id'],
+          'username': ev.data['username'] as String? ?? '',
+          'avatar':   ev.data['avatar']   as String? ?? '',
+          'level':    ev.data['level']    as int?    ?? 1,
+        };
+        final newViewers = List<Map<String, dynamic>>.from(state.activeViewers);
+        if (!newViewers.any((v) => v['user_id'] == joined['user_id'])) {
+          newViewers.add(joined);
+        }
+        emit(state.copyWith(
+          viewerCount:   state.viewerCount + 1,
+          activeViewers: newViewers,
+        ));
 
       case 'user.left':
-        final c = state.viewerCount - 1;
-        emit(state.copyWith(viewerCount: c < 0 ? 0 : c));
+        final leftId  = ev.data['user_id'];
+        final updated = state.activeViewers
+            .where((v) => v['user_id'] != leftId)
+            .toList();
+        final vc = state.viewerCount - 1;
+        emit(state.copyWith(
+          viewerCount:   vc < 0 ? 0 : vc,
+          activeViewers: updated,
+        ));
 
       case 'seat.request':
         // Host receives incoming seat request
@@ -312,6 +353,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         ));
 
       case 'seat.assigned':
+        emit(state.copyWith(seatRequestPending: false));
         _updateSeat(ev.data, emit);
 
       case 'seat.vacated':
@@ -337,7 +379,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         break;
 
       case 'seat.response':
-        // Viewer got approved — promote to broadcaster
+        // Clear pending request state
+        emit(state.copyWith(seatRequestPending: false));
         if (ev.data['accepted'] == true) {
           _agora.setClientRole(true);
         }
@@ -583,11 +626,20 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     final seat = state.seats[e.seatIndex];
     if (seat.isLocked) return;
 
+    // Host can speak freely — no need to join a seat
+    if (state.isHost) return;
+
     if (seat.userId == state.currentUserId) {
+      // Leave seat
       _realtime.leaveSeat(state.roomId, e.seatIndex);
       _agora.setClientRole(false);
     } else if (seat.userId == null) {
+      // Check if already on another seat
+      final alreadySeated = state.seats.any(
+          (s) => s.userId == state.currentUserId);
+      if (alreadySeated) return;
       _realtime.requestSeat(state.roomId, e.seatIndex);
+      emit(state.copyWith(seatRequestPending: true));
     }
   }
 
