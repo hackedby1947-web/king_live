@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +23,8 @@ import '../widgets/pk_invite_overlay.dart';
 import '../widgets/pk_invite_dialog.dart';
 import '../widgets/seat_request_dialog.dart';
 import '../widgets/beauty_panel.dart';
+import '../widgets/music_panel.dart';
+import '../widgets/background_picker_panel.dart';
 import '../widgets/call_participants_overlay.dart';
 import '../widgets/video_layer.dart';
 
@@ -70,12 +74,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Pause/resume video when app goes to background
     final bloc = context.read<LiveRoomBloc>();
     if (state == AppLifecycleState.paused) {
-      bloc.add(ToggleCameraEvent()); // mute camera in background
+      // Mute camera when going to background
+      if (!bloc.state.isCameraOff) {
+        bloc.add(ToggleCameraEvent());
+      }
     } else if (state == AppLifecycleState.resumed) {
-      // Re-enable if they had camera on
+      // Force WS reconnect when app comes to foreground
+      bloc.realtime.forceReconnect();
     }
   }
 
@@ -257,7 +264,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             channelId:     state.channelId,
           )
         else
-          _AudioBg(host: state.host, roomType: state.roomType),
+          _AudioBg(
+            host:      state.host,
+            roomType:  state.roomType,
+            bgUrl:     state.currentBgUrl,
+          ),
 
         // ── PK battle bar (audio rooms only — video uses split screen) ─────
         if (state.pkSession != null && state.roomType != RoomType.video)
@@ -307,6 +318,40 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                   ],
                 ),
               ),
+            ),
+          ),
+
+        // ── Live timer (host only) ───────────────────────────────────────────
+        if (state.isHost)
+          Positioned(
+            top:   MediaQuery.of(ctx).padding.top + 72,
+            right: 12,
+            child: const _LiveTimer(),
+          ),
+
+        // ── Music mini-bar (host, when music playing) ─────────────────────────
+        if (state.isHost && state.currentMusicTrack != null)
+          Positioned(
+            bottom: 120,
+            left:   12,
+            right:  12,
+            child: _MusicMiniBar(
+              trackName: state.currentMusicTrack!,
+              isPlaying: state.isMusicPlaying,
+              onPause: () async {
+                await ctx.read<LiveRoomBloc>().agora.pauseAudioMix();
+                ctx.read<LiveRoomBloc>().setMusicState(
+                    state.currentMusicTrack, false);
+              },
+              onResume: () async {
+                await ctx.read<LiveRoomBloc>().agora.resumeAudioMix();
+                ctx.read<LiveRoomBloc>().setMusicState(
+                    state.currentMusicTrack, true);
+              },
+              onStop: () async {
+                await ctx.read<LiveRoomBloc>().agora.stopAudioMix();
+                ctx.read<LiveRoomBloc>().setMusicState(null, false);
+              },
             ),
           ),
 
@@ -414,6 +459,53 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             onSwitchCamera: () =>
                 ctx.read<LiveRoomBloc>().add(SwitchCameraEvent()),
             beautyEnabled:  ctx.read<LiveRoomBloc>().beauty.isEnabled,
+            onMusic: state.isHost
+                ? () {
+                    final agora = ctx.read<LiveRoomBloc>().agora;
+                    showModalBottomSheet(
+                      context:            ctx,
+                      isScrollControlled: true,
+                      backgroundColor:    Colors.transparent,
+                      builder: (_) => BlocProvider.value(
+                        value: ctx.read<LiveRoomBloc>(),
+                        child: MusicPanel(
+                          isPlaying:        state.isMusicPlaying,
+                          currentTrackName: state.currentMusicTrack,
+                          onPlay: (path) async {
+                            await agora.startAudioMix(path);
+                            final name = path.split('/').last;
+                            ctx.read<LiveRoomBloc>().setMusicState(name, true);
+                          },
+                          onPause: () async {
+                            await agora.pauseAudioMix();
+                            ctx.read<LiveRoomBloc>().setMusicState(
+                                state.currentMusicTrack, false);
+                          },
+                          onResume: () async {
+                            await agora.resumeAudioMix();
+                            ctx.read<LiveRoomBloc>().setMusicState(
+                                state.currentMusicTrack, true);
+                          },
+                          onStop: () async {
+                            await agora.stopAudioMix();
+                            ctx.read<LiveRoomBloc>().setMusicState(null, false);
+                          },
+                        ),
+                      ),
+                    );
+                  }
+                : null,
+            onBackground: (state.isHost && state.roomType == RoomType.audioBoard)
+                ? () => showModalBottomSheet(
+                    context:            ctx,
+                    isScrollControlled: true,
+                    backgroundColor:    Colors.transparent,
+                    builder: (_) => BlocProvider.value(
+                      value: ctx.read<LiveRoomBloc>(),
+                      child: BackgroundPickerPanel(roomId: state.roomId),
+                    ),
+                  )
+                : null,
             onBeauty: (state.isHost && state.roomType == RoomType.video)
                 ? () => _openBeauty(ctx)
                 : null,
@@ -605,16 +697,29 @@ class _LoadingView extends StatelessWidget {
 class _AudioBg extends StatelessWidget {
   final Map<String, dynamic>? host;
   final RoomType              roomType;
-  const _AudioBg({required this.host, required this.roomType});
+  final String?               bgUrl;
+  const _AudioBg({
+    required this.host,
+    required this.roomType,
+    this.bgUrl,
+  });
 
   @override
   Widget build(BuildContext context) => Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0, -0.3),
-            radius: 1.2,
-            colors: [Color(0xFF2D1B4E), Color(0xFF0F0A1A)],
-          ),
+        decoration: BoxDecoration(
+          gradient: bgUrl == null
+              ? const RadialGradient(
+                  center: Alignment(0, -0.3),
+                  radius: 1.2,
+                  colors: [Color(0xFF2D1B4E), Color(0xFF0F0A1A)],
+                )
+              : null,
+          image: bgUrl != null
+              ? DecorationImage(
+                  image: CachedNetworkImageProvider(bgUrl!),
+                  fit:   BoxFit.cover,
+                )
+              : null,
         ),
         child: roomType == RoomType.audio
             ? _AudioHostBanner(host: host)
@@ -1476,4 +1581,120 @@ class _ViewersSheetState extends State<_ViewersSheet> {
       ),
     );
   }
+}
+
+// ── Live Timer ────────────────────────────────────────────────────────────────
+
+class _LiveTimer extends StatefulWidget {
+  const _LiveTimer();
+  @override
+  State<_LiveTimer> createState() => _LiveTimerState();
+}
+
+class _LiveTimerState extends State<_LiveTimer> {
+  late Timer  _timer;
+  int         _seconds = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _seconds++);
+    });
+  }
+
+  @override
+  void dispose() { _timer.cancel(); super.dispose(); }
+
+  String get _formatted {
+    final h = _seconds ~/ 3600;
+    final m = (_seconds % 3600) ~/ 60;
+    final s = _seconds % 60;
+    if (h > 0) {
+      final hs = h.toString().padLeft(2, '0');
+      final ms = m.toString().padLeft(2, '0');
+      final ss = s.toString().padLeft(2, '0');
+      return '$hs:$ms:$ss';
+    }
+    final ms = m.toString().padLeft(2, '0');
+    final ss = s.toString().padLeft(2, '0');
+    return '$ms:$ss';
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color:        Colors.black54,
+          borderRadius: BorderRadius.circular(12),
+          border:       Border.all(color: Colors.white12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6, height: 6,
+              decoration: const BoxDecoration(
+                  color: Color(0xFFE74C3C), shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 5),
+            Text(_formatted,
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 11,
+                    fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
+}
+
+// ── Music Mini Bar ────────────────────────────────────────────────────────────
+
+class _MusicMiniBar extends StatelessWidget {
+  final String       trackName;
+  final bool         isPlaying;
+  final VoidCallback onPause;
+  final VoidCallback onResume;
+  final VoidCallback onStop;
+
+  const _MusicMiniBar({
+    required this.trackName,
+    required this.isPlaying,
+    required this.onPause,
+    required this.onResume,
+    required this.onStop,
+  });
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color:        Colors.black.withOpacity(0.75),
+          borderRadius: BorderRadius.circular(12),
+          border:       Border.all(color: const Color(0xFF6C3483)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.music_note,
+                color: Color(0xFF9B59B6), size: 16),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(trackName,
+                  style: const TextStyle(
+                      color: Colors.white, fontSize: 12),
+                  overflow: TextOverflow.ellipsis),
+            ),
+            GestureDetector(
+              onTap: isPlaying ? onPause : onResume,
+              child: Icon(
+                isPlaying ? Icons.pause : Icons.play_arrow,
+                color: Colors.white, size: 20),
+            ),
+            const SizedBox(width: 10),
+            GestureDetector(
+              onTap: onStop,
+              child: const Icon(Icons.stop,
+                  color: Colors.white54, size: 20)),
+          ],
+        ),
+      );
 }

@@ -33,7 +33,20 @@ class ApiClient {
           if (error.response?.statusCode == 401) {
             _storage.delete(key: 'auth_token');
           }
-          handler.next(error);
+          // Convert DioException to readable message
+          final data    = error.response?.data;
+          final message = data is Map
+              ? (data['message'] as String? ?? error.message ?? 'Request failed')
+              : error.message ?? 'Request failed';
+          final code = data is Map ? (data['code'] as String?) : null;
+          handler.reject(
+            DioException(
+              requestOptions: error.requestOptions,
+              response:       error.response,
+              type:           error.type,
+              error:          code != null ? '$message|code:$code' : message,
+            ),
+          );
         },
       ),
       PrettyDioLogger(

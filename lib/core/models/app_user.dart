@@ -21,6 +21,10 @@ class AppUser {
   final String  role;
   final String? countryCode;
   final bool    isFollowing;    // populated when viewing another user's profile
+  final int     audioLiveDays;
+  final int     videoLiveDays;
+  final int     totalLiveMinutes;
+  final int     totalLiveHours;
 
   const AppUser({
     required this.id,
@@ -39,6 +43,10 @@ class AppUser {
     required this.role,
     this.countryCode,
     this.isFollowing = false,
+    this.audioLiveDays    = 0,
+    this.videoLiveDays    = 0,
+    this.totalLiveMinutes = 0,
+    this.totalLiveHours   = 0,
   });
 
   factory AppUser.fromJson(Map<String, dynamic> j) => AppUser(
@@ -60,6 +68,10 @@ class AppUser {
         role:           j['role']         as String? ?? 'user',
         countryCode:    j['country_code'] as String?,
         isFollowing:    j['is_following'] as bool? ?? false,
+        audioLiveDays:    j['audio_live_days']    as int? ?? 0,
+        videoLiveDays:    j['video_live_days']    as int? ?? 0,
+        totalLiveMinutes: j['total_live_minutes'] as int? ?? 0,
+        totalLiveHours:   j['total_live_hours']   as int? ?? 0,
       );
 
   AppUser copyWith({
@@ -69,6 +81,10 @@ class AppUser {
     String? displayName,
     int?    coinBalance,
     int?    diamondBalance,
+    int?    audioLiveDays,
+    int?    videoLiveDays,
+    int?    totalLiveMinutes,
+    int?    totalLiveHours,
   }) =>
       AppUser(
         id:             id,
@@ -81,7 +97,11 @@ class AppUser {
         level:          level,
         isVerified:     isVerified,
         coinBalance:    coinBalance    ?? this.coinBalance,
-        diamondBalance: diamondBalance ?? this.diamondBalance,
+        diamondBalance:   diamondBalance   ?? this.diamondBalance,
+        audioLiveDays:    audioLiveDays    ?? this.audioLiveDays,
+        videoLiveDays:    videoLiveDays    ?? this.videoLiveDays,
+        totalLiveMinutes: totalLiveMinutes ?? this.totalLiveMinutes,
+        totalLiveHours:   totalLiveHours   ?? this.totalLiveHours,
         followerCount:  followerCount,
         followingCount: followingCount,
         role:           role,

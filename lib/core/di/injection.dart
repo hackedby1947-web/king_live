@@ -5,6 +5,7 @@ import '../api/api_client.dart';
 import '../api/auth_api.dart';
 import '../api/gift_api.dart';
 import '../api/media_api.dart';
+import '../api/leaderboard_api.dart';
 import '../api/notification_api.dart';
 import '../api/room_api.dart';
 import '../api/wallet_api.dart';
@@ -42,6 +43,8 @@ Future<void> configureDependencies() async {
       MediaApi(storage: getIt<FlutterSecureStorage>()));
   getIt.registerSingleton<NotificationApi>(
       NotificationApi(client: getIt<ApiClient>()));
+  getIt.registerSingleton<LeaderboardApi>(
+      LeaderboardApi(client: getIt<ApiClient>()));
 
   // ── Services ──────────────────────────────────────────────────────────────
   getIt.registerSingleton<RealtimeService>(

@@ -92,6 +92,48 @@ class RealtimeService {
   }
 
   /// Called after login/register — always fresh connection, no room rejoin
+  /// Called when app resumes from background — force fresh reconnect
+  Future<void> forceReconnect() async {
+    debugPrint('[WS] forceReconnect — app resumed');
+    _retryCount = 0;
+    _intentionalDisconnect = false;
+
+    // Cancel any pending reconnect timer
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+
+    // If already connected, verify with a ping — if no pong, reconnect
+    if (_isConnected && _channel != null) {
+      try {
+        _sendRaw({'type': 'ping'});
+        // Give it 3 seconds to respond, if not then reconnect
+        await Future.delayed(const Duration(seconds: 3));
+        if (_isConnected) {
+          debugPrint('[WS] forceReconnect — still connected, skipping');
+          return;
+        }
+      } catch (_) {}
+    }
+
+    // Disconnect cleanly then reconnect
+    _isConnected = false;
+    try {
+      await _channel?.sink.close();
+    } catch (_) {}
+    _channel = null;
+
+    await connect();
+
+    // Rejoin room if we were in one
+    if (_currentRoomId != null) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (_isConnected && _currentRoomId != null) {
+        debugPrint('[WS] forceReconnect — rejoining $_currentRoomId');
+        _sendRaw({'type': 'room.join', 'room_id': _currentRoomId});
+      }
+    }
+  }
+
   Future<void> reconnectWithNewToken() async {
     _retryCount    = 0;
     _currentRoomId = null; // clear stale room from previous session
@@ -194,6 +236,10 @@ class RealtimeService {
       'room_id':        roomId,
       'target_user_id': targetUserId,
     });
+  }
+
+  void sendBgChange(String roomId, String bgUrl) {
+    _send({'type': 'room.bg_change', 'room_id': roomId, 'bg_url': bgUrl});
   }
 
   void sendPkInviteToFollowers(String roomId) {

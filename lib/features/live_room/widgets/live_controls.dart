@@ -8,6 +8,8 @@ class LiveControls extends StatelessWidget {
   final bool          beautyEnabled;
   final VoidCallback  onChat;
   final VoidCallback? onGift;
+  final VoidCallback? onMusic;
+  final VoidCallback? onBackground;
   final VoidCallback  onShare;
   final VoidCallback  onToggleMute;
   final VoidCallback  onToggleCamera;
@@ -30,6 +32,8 @@ class LiveControls extends StatelessWidget {
     required this.beautyEnabled,
     required this.onChat,
     this.onGift,
+    this.onMusic,
+    this.onBackground,
     required this.onShare,
     required this.onToggleMute,
     required this.onToggleCamera,
@@ -64,12 +68,14 @@ class LiveControls extends StatelessWidget {
           // ── Left: chat + gift + share ─────────────────────────────────
           _Btn(icon: Icons.chat_bubble_outline, label: 'Chat', onTap: onChat),
           const SizedBox(width: 10),
-          if (!isHost) ...[
+          if (!isHost || onGift != null) ...[
             _Btn(
               icon:  Icons.card_giftcard,
               label: 'Gift',
               onTap: onGift ?? () {},
-              color: const Color(0xFFFFD700),
+              color: onGift != null
+                  ? const Color(0xFFFFD700)
+                  : Colors.white24,
             ),
             const SizedBox(width: 10),
           ],
@@ -99,6 +105,25 @@ class LiveControls extends StatelessWidget {
           ],
 
           // Beauty (host + video only)
+          // Music button — host only
+          if (isHost && onMusic != null) ...[
+            _Btn(
+              icon:  Icons.music_note,
+              label: 'Music',
+              onTap: onMusic!,
+              color: const Color(0xFF9B59B6),
+            ),
+            const SizedBox(width: 10),
+          ],
+          if (isHost && onBackground != null) ...[
+            _Btn(
+              icon:  Icons.wallpaper,
+              label: 'BG',
+              onTap: onBackground!,
+              color: const Color(0xFF3498DB),
+            ),
+            const SizedBox(width: 10),
+          ],
           if (isHost && isVideoRoom && onBeauty != null) ...[
             _Btn(
               icon:   Icons.auto_fix_high,

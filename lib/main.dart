@@ -5,6 +5,7 @@ import 'package:app_links/app_links.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/di/injection.dart';
+import 'core/services/realtime_service.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/push_notification_service.dart';
@@ -39,13 +40,30 @@ class KingLiveApp extends StatefulWidget {
   State<KingLiveApp> createState() => _KingLiveAppState();
 }
 
-class _KingLiveAppState extends State<KingLiveApp> {
+class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
   final _appLinks = AppLinks();
 
   @override
   void initState() {
     super.initState();
     _initDeepLinks();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Force WS reconnect whenever app comes to foreground
+      try {
+        getIt<RealtimeService>().forceReconnect();
+      } catch (_) {}
+    }
   }
 
   void _initDeepLinks() {

@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../bloc/go_live_bloc.dart';
+import '../../../core/api/leaderboard_api.dart';
+import '../../../core/di/injection.dart';
 
 class GoLiveSetupScreen extends StatefulWidget {
   const GoLiveSetupScreen({super.key});
@@ -25,6 +27,85 @@ class _GoLiveSetupScreenState extends State<GoLiveSetupScreen> {
     super.dispose();
   }
 
+  void _showJoinAgencyDialog(BuildContext ctx) {
+    final codeCtrl = TextEditingController();
+    showDialog(
+      context: ctx,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        backgroundColor: const Color(0xFF1A0A2E),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xFF6C3483))),
+        title: const Row(children: [
+          Text('🏢', style: TextStyle(fontSize: 20)),
+          SizedBox(width: 8),
+          Text('Join an Agency',
+              style: TextStyle(color: Colors.white, fontSize: 16)),
+        ]),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'You must be in an agency to go live. Enter your agency code:',
+              style: TextStyle(color: Colors.white60, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: codeCtrl,
+              style: const TextStyle(color: Colors.white, letterSpacing: 2),
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                hintText: 'AGENCY CODE',
+                prefixIcon: Icon(Icons.tag, color: Color(0xFF6C3483)),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel',
+                style: TextStyle(color: Colors.white54)),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final code = codeCtrl.text.trim().toUpperCase();
+              if (code.isEmpty) return;
+              try {
+                final res = await getIt<LeaderboardApi>().requestJoinAgency(code);
+                if (ctx.mounted) {
+                  Navigator.pop(ctx);
+                  final agencyName = (res['agency'] as Map?)?['name'] ?? '';
+                  ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                    content: Text(
+                      '⏳ Request sent to $agencyName! '
+                      'You can go live once approved.',
+                    ),
+                    backgroundColor: const Color(0xFF6C3483),
+                    duration: const Duration(seconds: 4),
+                  ));
+                }
+              } catch (e) {
+                if (ctx.mounted) {
+                  final msg = e.toString().contains('already')
+                      ? 'Request already sent — waiting for approval.'
+                      : 'Invalid agency code.';
+                  ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                    content: Text(msg),
+                    backgroundColor: const Color(0xFFE74C3C),
+                  ));
+                }
+              }
+            },
+            child: const Text('Join'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocListener<GoLiveBloc, GoLiveState>(
@@ -37,6 +118,18 @@ class _GoLiveSetupScreenState extends State<GoLiveSetupScreen> {
             '&token=${Uri.encodeComponent(state.agoraToken ?? '')}'
             '&channel=${Uri.encodeComponent(state.channelId ?? '')}',
           );
+        }
+        if (state.status == GoLiveStatus.error &&
+            (state.errorMessage?.contains('no_agency') == true ||
+             state.errorMessage?.contains('agency') == true ||
+             state.errorMessage?.contains('join an agency') == true)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            // Reset bloc state so it doesn't loop
+            ctx.read<GoLiveBloc>().emit(
+                state.copyWith(status: GoLiveStatus.idle));
+            _showJoinAgencyDialog(ctx);
+          });
+          return;
         }
         if (state.status == GoLiveStatus.error) {
           ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
@@ -340,6 +433,8 @@ class _CategoryChips extends StatelessWidget {
       }).toList(),
     );
   }
+
+
 }
 
 class _TipsCard extends StatelessWidget {
@@ -390,4 +485,5 @@ class _TipsCard extends StatelessWidget {
       ),
     );
   }
+
 }

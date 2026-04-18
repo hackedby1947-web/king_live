@@ -76,6 +76,12 @@ class RoomApi {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getBackgrounds() async {
+    final res = await _client.get('/backgrounds');
+    final list = res is List ? res : (res as Map)['data'] as List? ?? [];
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
   Future<void> heartbeat(String roomId) async {
     await _client.post('/rooms/$roomId/heartbeat');
   }

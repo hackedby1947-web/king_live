@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../di/injection.dart';
 import '../../features/auth/bloc/auth_bloc.dart';
 import '../../features/auth/screens/login_screen.dart';
+import '../../features/leaderboard/leaderboard_screen.dart';
 import '../../features/notifications/screens/notifications_screen.dart';
 import '../../features/auth/screens/register_screen.dart';
 import '../../features/game/game_screen.dart';
@@ -63,6 +64,10 @@ class AppRouter {
         ),
       ),
 
+      GoRoute(
+        path:    '/leaderboard',
+        builder: (_, __) => const LeaderboardScreen(),
+      ),
       GoRoute(
         path:    '/notifications',
         builder: (_, __) => const NotificationsScreen(),

@@ -150,6 +150,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         seats:           seats,
         currentUserId:       roomData['current_user_id'].toString(),
         isFollowingHost:     roomData['is_following'] as bool? ?? false,
+        currentBgUrl:        roomData['current_bg_url'] as String?,
         currentUsername:     roomData['current_username']  as String? ?? '',
         currentUserAvatar:   roomData['current_user_avatar'] as String?,
         userCoinBalance:     roomData['user_coin_balance']   as int?    ?? 0,
@@ -551,6 +552,10 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           callFeedback: 'full',
         ));
 
+      case 'room.bg_change':
+        emit(state.copyWith(
+            currentBgUrl: ev.data['bg_url'] as String?));
+
       case 'room.ended':
         // Host ended the stream — force all viewers out
         emit(state.copyWith(isBanned: true,
@@ -744,6 +749,14 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
   void _onStartPk(StartPkSearchEvent e, Emitter<LiveRoomState> emit) {
     // Opens the PK invite dialog — handled in UI
+  }
+
+  void setMusicState(String? trackName, bool playing) {
+    emit(state.copyWith(
+      currentMusicTrack: trackName,
+      isMusicPlaying:    playing,
+      clearMusic:        trackName == null,
+    ));
   }
 
   void dismissPkInvite(Emitter<LiveRoomState>? emit) {

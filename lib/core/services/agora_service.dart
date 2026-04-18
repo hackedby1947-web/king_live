@@ -224,6 +224,28 @@ class AgoraService {
     );
   }
 
+  // ── Audio Mixing (music for all listeners) ──────────────────────────────
+
+  Future<void> startAudioMix(String filePath) async {
+    await _engine?.startAudioMixing(
+      filePath: filePath,
+      loopback: false, // false = audience hears it
+      cycle:    1,
+    );
+  }
+
+  Future<void> pauseAudioMix() async {
+    await _engine?.pauseAudioMixing();
+  }
+
+  Future<void> resumeAudioMix() async {
+    await _engine?.resumeAudioMixing();
+  }
+
+  Future<void> stopAudioMix() async {
+    await _engine?.stopAudioMixing();
+  }
+
   Future<void> leaveChannel() async {
     await _engine?.leaveChannel();
     _inChannel = false;

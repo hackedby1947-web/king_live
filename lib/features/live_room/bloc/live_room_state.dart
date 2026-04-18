@@ -96,6 +96,9 @@ class LiveRoomState {
   final List<CallParticipant> callParticipants; // max 3
   final bool                  isMeInCall;       // current viewer is in call
   final bool                  seatRequestPending; // viewer waiting for host response
+  final String?                currentBgUrl;       // audio party background
+  final String?                currentMusicTrack;  // currently mixing track name
+  final bool                   isMusicPlaying;
   final CallRequest?          pendingCallRequest; // for host dialog
   final bool pkBlocked;
 
@@ -138,6 +141,9 @@ class LiveRoomState {
     this.callParticipants      = const [],
     this.isMeInCall            = false,
     this.seatRequestPending    = false,
+    this.currentBgUrl,
+    this.currentMusicTrack,
+    this.isMusicPlaying = false,
     this.pendingCallRequest,
     this.pkBlocked = false,
   });
@@ -186,6 +192,10 @@ class LiveRoomState {
     List<CallParticipant>? callParticipants,
     bool?                  isMeInCall,
     bool?                  seatRequestPending,
+    String?                currentBgUrl,
+    String?                currentMusicTrack,
+    bool?                  isMusicPlaying,
+    bool                   clearMusic = false,
     CallRequest?           pendingCallRequest,
     bool                   clearCallRequest = false,
     bool?                  pkBlocked,
@@ -231,6 +241,9 @@ class LiveRoomState {
         callParticipants:   callParticipants   ?? this.callParticipants,
         isMeInCall:         isMeInCall         ?? this.isMeInCall,
         seatRequestPending: seatRequestPending ?? this.seatRequestPending,
+        currentBgUrl:       currentBgUrl       ?? this.currentBgUrl,
+        currentMusicTrack:  clearMusic ? null : (currentMusicTrack ?? this.currentMusicTrack),
+        isMusicPlaying:     isMusicPlaying     ?? this.isMusicPlaying,
         pendingCallRequest: clearCallRequest ? null
             : (pendingCallRequest ?? this.pendingCallRequest),
       );

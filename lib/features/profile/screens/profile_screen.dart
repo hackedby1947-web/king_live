@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:king_live/core/models/app_user.dart';
 import 'package:king_live/features/profile/widgets/followers_sheet.dart';
 
 import '../bloc/profile_bloc.dart';
@@ -79,9 +80,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         onPressed: () => _showEditSheet(ctx, user.bio ?? ''),
                       ),
                     if (state.isMe)
-                      IconButton(
-                        icon:      const Icon(Icons.settings_outlined, color: Colors.white),
-                        onPressed: () {},
+                      PopupMenuButton<String>(
+                        icon:  const Icon(Icons.settings_outlined,
+                            color: Colors.white),
+                        color: const Color(0xFF1A0A2E),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: const BorderSide(
+                                color: Color(0xFF2D1B4E))),
+                        onSelected: (val) {
+                          if (val == 'stats') {
+                            showModalBottomSheet(
+                              context:            ctx,
+                              isScrollControlled: true,
+                              backgroundColor:    Colors.transparent,
+                              builder: (_) => _StatsSheet(user: user),
+                            );
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'stats',
+                            child: Row(
+                              children: [
+                                Icon(Icons.bar_chart,
+                                    color: Color(0xFFFFD700), size: 18),
+                                SizedBox(width: 10),
+                                Text('My Stats',
+                                    style: TextStyle(color: Colors.white)),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                   ],
                   flexibleSpace: FlexibleSpaceBar(
@@ -243,6 +273,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             const _StatPill(
                                 label: 'Streams',
                                 value: '—'),
+                            const SizedBox(width: 10),
                           ],
                         ),
                       ),
@@ -843,6 +874,182 @@ class _WalletCard extends StatelessWidget {
                         fontWeight: FontWeight.bold,
                       )),
                 ],
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+// ── Stats Sheet ───────────────────────────────────────────────────────────────
+
+class _StatsSheet extends StatelessWidget {
+  final AppUser user;
+  const _StatsSheet({required this.user});
+
+  String _fmtTime(int hours, int minutes) {
+    final totalMins = minutes % 60;
+    if (hours == 0) return '${totalMins}m';
+    return '${hours}h ${totalMins}m';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color:        Color(0xFF1A0A2E),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Handle
+          Container(
+            width: 40, height: 4,
+            margin: const EdgeInsets.only(bottom: 20),
+            decoration: BoxDecoration(
+              color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+          ),
+
+          // Title
+          const Row(
+            children: [
+              Icon(Icons.bar_chart,
+                  color: Color(0xFFFFD700), size: 22),
+              SizedBox(width: 8),
+              Text(
+                "Live Stats",
+                style: TextStyle(
+                  color:      Colors.white,
+                  fontSize:   18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // Stats grid
+          Row(
+            children: [
+              _StatCard(
+                icon:  '🎵',
+                label: 'Audio Days',
+                value: '${user.audioLiveDays}',
+                unit:  'days',
+                color: const Color(0xFF9B59B6),
+              ),
+              const SizedBox(width: 12),
+              _StatCard(
+                icon:  '🎥',
+                label: 'Video Days',
+                value: '${user.videoLiveDays}',
+                unit:  'days',
+                color: const Color(0xFF3498DB),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _StatCard(
+                icon:  '⏱',
+                label: 'Total Live Time',
+                value: _fmtTime(user.totalLiveHours, user.totalLiveMinutes),
+                unit:  '',
+                color: const Color(0xFFE74C3C),
+              ),
+              const SizedBox(width: 12),
+              _StatCard(
+                icon:  '👥',
+                label: 'Followers',
+                value: '${user.followerCount}',
+                unit:  'people',
+                color: const Color(0xFF27AE60),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _StatCard(
+                icon:  '🪙',
+                label: 'Coins',
+                value: '${user.coinBalance}',
+                unit:  '',
+                color: const Color(0xFFFFD700),
+              ),
+              const SizedBox(width: 12),
+              _StatCard(
+                icon:  '💎',
+                label: 'Diamonds',
+                value: '${user.diamondBalance}',
+                unit:  '',
+                color: const Color(0xFF3498DB),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 8),
+          const Text(
+            '🏅 A day is counted once you complete 40 mins in a single live session',
+            style: TextStyle(color: Colors.white24, fontSize: 10),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  final String icon;
+  final String label;
+  final String value;
+  final String unit;
+  final Color  color;
+
+  const _StatCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color:        color.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(14),
+            border:       Border.all(color: color.withOpacity(0.3)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(icon, style: const TextStyle(fontSize: 24)),
+              const SizedBox(height: 8),
+              Text(
+                value,
+                style: TextStyle(
+                  color:      color,
+                  fontSize:   22,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+              if (unit.isNotEmpty)
+                Text(unit,
+                    style: TextStyle(
+                        color:    color.withOpacity(0.7),
+                        fontSize: 11)),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: const TextStyle(
+                    color: Colors.white54, fontSize: 11),
               ),
             ],
           ),

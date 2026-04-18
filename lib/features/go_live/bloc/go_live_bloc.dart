@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/api/media_api.dart';
@@ -68,9 +69,22 @@ class GoLiveBloc extends Bloc<GoLiveEvent, GoLiveState> {
         channelId:     channelId,
       ));
     } catch (ex) {
+      String msg;
+      if (ex is DioException) {
+        final data = ex.response?.data;
+        if (data is Map) {
+          msg = data['message'] as String? ?? 'Failed to start';
+          final code = data['code'] as String?;
+          if (code != null) msg = '$msg|code:$code';
+        } else {
+          msg = ex.message ?? 'Failed to start';
+        }
+      } else {
+        msg = ex.toString().replaceAll('Exception: ', '');
+      }
       emit(state.copyWith(
         status:       GoLiveStatus.error,
-        errorMessage: ex.toString().replaceAll('Exception: ', ''),
+        errorMessage: msg,
       ));
     }
   }

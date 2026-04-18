@@ -559,9 +559,9 @@ class _BottomNav extends StatelessWidget {
               onTap:    () {},
             ),
             _NavItem(
-              icon:  Icons.explore_outlined,
-              label: 'Discover',
-              onTap: () {},
+              icon:  Icons.leaderboard_outlined,
+              label: 'Ranking',
+              onTap: () => context.push('/leaderboard'),
             ),
             const SizedBox(width: 64),
             _NavItem(
