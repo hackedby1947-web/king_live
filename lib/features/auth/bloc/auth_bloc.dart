@@ -1,12 +1,15 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
+import 'package:google_sign_in/google_sign_in.dart';
 import '../../../core/api/auth_api.dart';
 import '../../../core/services/realtime_service.dart';
 import '../../../core/models/app_user.dart';
 
+
 part 'auth_event.dart';
+
+
 part 'auth_state.dart';
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
@@ -28,6 +31,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<SendOtpEvent>(_onSendOtp);
     on<VerifyOtpEvent>(_onVerifyOtp);
     on<LogoutEvent>(_onLogout);
+    on<GoogleLoginEvent>(_onGoogleLogin);
   }
 
   Future<void> _onCheck(AuthCheckEvent e, Emitter<AuthState> emit) async {
@@ -52,6 +56,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       final result = await _authApi.login(email: e.email, password: e.password);
       await _storage.write(key: 'auth_token', value: result.token);
       await _realtime.reconnectWithNewToken(); // connect WS after login
+      // Save token BEFORE emitting authenticated state
+      await _storage.write(key: 'auth_token', value: result.token);
       emit(AuthAuthenticated(result.user));
     } catch (ex) {
       emit(AuthError(_clean(ex)));
@@ -68,6 +74,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       );
       await _storage.write(key: 'auth_token', value: result.token);
       await _realtime.reconnectWithNewToken(); // connect WS after register
+      // Save token BEFORE emitting authenticated state
+      await _storage.write(key: 'auth_token', value: result.token);
       emit(AuthAuthenticated(result.user));
     } catch (ex) {
       emit(AuthError(_clean(ex)));
@@ -88,6 +96,42 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(AuthLoading());
     try {
       final result = await _authApi.verifyOtp(phone: e.phone, code: e.code);
+      await _storage.write(key: 'auth_token', value: result.token);
+      // Save token BEFORE emitting authenticated state
+      await _storage.write(key: 'auth_token', value: result.token);
+      emit(AuthAuthenticated(result.user));
+    } catch (ex) {
+      emit(AuthError(_clean(ex)));
+    }
+  }
+
+  static final _googleSignIn = GoogleSignIn(
+    scopes: ['email', 'profile'],
+  );
+
+  Future<void> _onGoogleLogin(
+      GoogleLoginEvent e, Emitter<AuthState> emit) async {
+    emit(AuthLoading());
+    try {
+      // Sign in with Google
+      final account = await _googleSignIn.signIn();
+      if (account == null) {
+        emit(AuthError('Google sign-in cancelled.'));
+        return;
+      }
+
+      final auth = await account.authentication;
+      final idToken = auth.idToken ?? '';
+
+      final result = await _authApi.googleLogin(
+        idToken:     idToken,
+        googleId:    account.id,
+        email:       account.email,
+        displayName: account.displayName,
+        avatarUrl:   account.photoUrl,
+      );
+
+      // Save token BEFORE emitting authenticated state
       await _storage.write(key: 'auth_token', value: result.token);
       emit(AuthAuthenticated(result.user));
     } catch (ex) {

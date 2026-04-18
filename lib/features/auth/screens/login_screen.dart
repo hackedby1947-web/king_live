@@ -184,15 +184,10 @@ class _LoginScreenState extends State<LoginScreen>
                         Expanded(child: Divider(color: Colors.white12)),
                       ]),
                       const SizedBox(height: 20),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          _SocialBtn(icon: '🌐', label: 'Google',   onTap: () {}),
-                          const SizedBox(width: 12),
-                          _SocialBtn(icon: '🍎', label: 'Apple',    onTap: () {}),
-                          const SizedBox(width: 12),
-                          _SocialBtn(icon: '📘', label: 'Facebook', onTap: () {}),
-                        ],
+                      _GoogleSignInButton(
+                        onTap: () => context
+                            .read<AuthBloc>()
+                            .add(GoogleLoginEvent()),
                       ),
                       const SizedBox(height: 32),
                       Row(
@@ -346,4 +341,98 @@ class _SocialBtn extends StatelessWidget {
           ),
         ),
       );
+}
+
+// ── Google Sign-In Button ─────────────────────────────────────────────────────
+
+class _GoogleSignInButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _GoogleSignInButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width:   double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+        decoration: BoxDecoration(
+          color:        Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color:      Colors.black.withOpacity(0.15),
+              blurRadius: 8,
+              offset:     const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // Official Google "G" logo using colored squares
+            SizedBox(
+              width:  24,
+              height: 24,
+              child: CustomPaint(painter: _GoogleLogoPainter()),
+            ),
+            const SizedBox(width: 12),
+            const Text(
+              'Continue with Google',
+              style: TextStyle(
+                color:      Color(0xFF3C4043),
+                fontSize:   15,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GoogleLogoPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..style = PaintingStyle.fill;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2;
+
+    // Blue arc (top)
+    paint.color = const Color(0xFF4285F4);
+    canvas.drawArc(Rect.fromCircle(center: center, radius: radius),
+        -1.6, 3.14, true, paint);
+
+    // Red arc (top-left)
+    paint.color = const Color(0xFFEA4335);
+    canvas.drawArc(Rect.fromCircle(center: center, radius: radius),
+        -1.6, -1.57, true, paint);
+
+    // Yellow arc (bottom-left)
+    paint.color = const Color(0xFFFBBC05);
+    canvas.drawArc(Rect.fromCircle(center: center, radius: radius),
+        1.57, 1.57, true, paint);
+
+    // Green arc (bottom-right)
+    paint.color = const Color(0xFF34A853);
+    canvas.drawArc(Rect.fromCircle(center: center, radius: radius),
+        3.14, 1.57, true, paint);
+
+    // White center circle
+    paint.color = Colors.white;
+    canvas.drawCircle(center, radius * 0.58, paint);
+
+    // Blue bar (the horizontal part of G)
+    paint.color = const Color(0xFF4285F4);
+    canvas.drawRect(
+      Rect.fromLTWH(center.dx, center.dy - radius * 0.15,
+          radius * 0.95, radius * 0.3),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_) => false;
 }

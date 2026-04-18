@@ -32,4 +32,6 @@ class VerifyOtpEvent extends AuthEvent {
   VerifyOtpEvent({required this.phone, required this.code});
 }
 
+class GoogleLoginEvent extends AuthEvent {}
+
 class LogoutEvent extends AuthEvent {}

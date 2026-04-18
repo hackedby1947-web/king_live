@@ -76,13 +76,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final bloc = context.read<LiveRoomBloc>();
     if (state == AppLifecycleState.paused) {
-      // Mute camera when going to background
       if (!bloc.state.isCameraOff) {
         bloc.add(ToggleCameraEvent());
       }
     } else if (state == AppLifecycleState.resumed) {
-      // Force WS reconnect when app comes to foreground
       bloc.realtime.forceReconnect();
+    } else if (state == AppLifecycleState.detached) {
+      // App is being killed — if host, end stream cleanly
+      if (bloc.state.isHost) {
+        bloc.add(LeaveRoomEvent(widget.roomId));
+      }
     }
   }
 
@@ -217,10 +220,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         }
       },
       builder: (ctx, state) {
-        return WillPopScope(
-          onWillPop: () async {
-            _showLeaveDialog(ctx, state);
-            return false;
+        return PopScope(
+          canPop: false,
+          onPopInvoked: (didPop) {
+            if (!didPop) _showLeaveDialog(ctx, state);
           },
           child: Scaffold(
             backgroundColor: Colors.black,
@@ -448,7 +451,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
               final roomId = state.roomId;
               final title  = state.host?['display_name'] as String? ?? 'King Live';
               Share.share(
-                '🔴 $title is live! Join the stream:\nkinglive://live/$roomId',
+                '🔴 \$title is live! Join the stream:\nhttps://luxliveapi.nebulaqueststudios.com/live/\$roomId',
                 subject: 'Watch $title on King Live',
               );
             },

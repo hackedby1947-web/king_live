@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../auth/bloc/auth_bloc.dart';
 
 import '../../core/models/coin_package.dart';
 
@@ -51,6 +53,12 @@ class _WalletScreenState extends State<WalletScreen>
 }
 
 // ── Coins tab ─────────────────────────────────────────────────────────────────
+
+String _fmt(int n) {
+  if (n >= 1000000) return '\${(n / 1000000).toStringAsFixed(1)}M';
+  if (n >= 1000)    return '\${(n / 1000).toStringAsFixed(1)}K';
+  return '\$n';
+}
 
 class _CoinsTab extends StatelessWidget {
   const _CoinsTab();
@@ -188,17 +196,37 @@ class _DiamondsTab extends StatelessWidget {
               const Text('💎 Diamond Balance',
                   style: TextStyle(color: Colors.white70)),
               const SizedBox(height: 8),
-              const Text(
-                '1,200',
-                style: TextStyle(
-                  color:      Color(0xFF3498DB),
-                  fontSize:   40,
-                  fontWeight: FontWeight.w500,
-                ),
+              BlocBuilder<AuthBloc, AuthState>(
+                builder: (ctx, authState) {
+                  final balance = authState is AuthAuthenticated
+                      ? authState.user.diamondBalance
+                      : 0;
+                  // Rate: 100,000 diamonds = 900 BDT ≈ \$8.18 USD
+                  final usd = (balance / 100000) * 8.18;
+                  return Column(
+                    children: [
+                      Text(
+                        _fmt(balance),
+                        style: const TextStyle(
+                          color:      Color(0xFF3498DB),
+                          fontSize:   40,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '≈ \\${usd.toStringAsFixed(2)} USD',
+                        style: const TextStyle(
+                            color: Colors.white54, fontSize: 13)),
+                      const SizedBox(height: 2),
+                      const Text(
+                        '100K diamonds = \$8.18 USD',
+                        style: TextStyle(
+                            color: Colors.white24, fontSize: 11)),
+                    ],
+                  );
+                },
               ),
-              const SizedBox(height: 4),
-              const Text('≈ \$1.20 USD',
-                  style: TextStyle(color: Colors.white54, fontSize: 13)),
               const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,

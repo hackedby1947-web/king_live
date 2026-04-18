@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../widgets/home_banner_slider.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shimmer/shimmer.dart';
@@ -73,7 +75,41 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) async {
+        if (didPop) return;
+        final shouldQuit = await showDialog<bool>(
+          context: context,
+          builder: (_) => AlertDialog(
+            backgroundColor: const Color(0xFF1A0A2E),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: Color(0xFF2D1B4E))),
+            title: const Text('Exit App?',
+                style: TextStyle(color: Colors.white)),
+            content: const Text('Do you want to quit King Live?',
+                style: TextStyle(color: Colors.white60)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel',
+                    style: TextStyle(color: Colors.white54)),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFE74C3C)),
+                child: const Text('Quit'),
+              ),
+            ],
+          ),
+        );
+        if (shouldQuit == true && context.mounted) {
+          SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFF0F0A1A),
       body: NestedScrollView(
         headerSliverBuilder: (_, __) => [
@@ -91,6 +127,7 @@ class _HomeScreenState extends State<HomeScreen>
       floatingActionButton: _GoLiveBtn(),
       floatingActionButtonLocation:
           FloatingActionButtonLocation.centerDocked,
+    ),
     );
   }
 }
@@ -253,24 +290,40 @@ class _RoomGrid extends StatelessWidget {
           backgroundColor: const Color(0xFF1A0A2E),
           onRefresh: () async =>
               context.read<HomeBloc>().add(RefreshHomeEvent()),
-          child: GridView.builder(
+          child: CustomScrollView(
             controller: scrollController,
-            padding: const EdgeInsets.all(12),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount:   2,
-              childAspectRatio: 0.72,
-              crossAxisSpacing: 10,
-              mainAxisSpacing:  10,
-            ),
-            itemCount: state.rooms.length + (state.hasMore ? 2 : 0),
-            itemBuilder: (_, i) {
-              if (i >= state.rooms.length) return _ShimmerCard();
-              final room = state.rooms[i];
-              return _RoomCard(
-                room:  room,
-                onTap: () => context.push('/live/${room.id}'),
-              );
-            },
+            slivers: [
+              // Banner slider
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.only(top: 8, bottom: 4),
+                  child: HomeBannerSlider(),
+                ),
+              ),
+              // Room grid
+              SliverPadding(
+                padding: const EdgeInsets.all(12),
+                sliver: SliverGrid(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount:   2,
+                    childAspectRatio: 0.72,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing:  10,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (_, i) {
+                      if (i >= state.rooms.length) return _ShimmerCard();
+                      final room = state.rooms[i];
+                      return _RoomCard(
+                        room:  room,
+                        onTap: () => context.push('/live/\${room.id}'),
+                      );
+                    },
+                    childCount: state.rooms.length + (state.hasMore ? 2 : 0),
+                  ),
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -565,9 +618,9 @@ class _BottomNav extends StatelessWidget {
             ),
             const SizedBox(width: 64),
             _NavItem(
-              icon:  Icons.account_balance_wallet_outlined,
-              label: 'Wallet',
-              onTap: () => context.push('/wallet'),
+              icon:  Icons.explore_outlined,
+              label: 'Discover',
+              onTap: () => context.push('/newsfeed'),
             ),
             _NavItem(
               icon:  Icons.person_outline,

@@ -10,6 +10,7 @@ import 'package:king_live/core/models/app_user.dart';
 import 'package:king_live/features/profile/widgets/followers_sheet.dart';
 
 import '../bloc/profile_bloc.dart';
+import '../../auth/bloc/auth_bloc.dart';
 
 class ProfileScreen extends StatefulWidget {
   final String userId;
@@ -61,10 +62,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ctx.read<ProfileBloc>().add(LoadProfileEvent(widget.userId)),
             child: CustomScrollView(
               slivers: [
-                // ── Sliver app bar with cover photo + avatar ───────────────
-                // Avatar lives inside FlexibleSpaceBar so it shares the same
-                // layer as the cover and renders correctly on top of it.
-                // expandedHeight = 220 (cover) + 44 (avatar bottom-half below cover).
                 SliverAppBar(
                   expandedHeight: 264,
                   pinned:         true,
@@ -96,20 +93,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               backgroundColor:    Colors.transparent,
                               builder: (_) => _StatsSheet(user: user),
                             );
+                          } else if (val == 'logout') {
+                            showDialog(
+                              context: ctx,
+                              builder: (_) => AlertDialog(
+                                backgroundColor: const Color(0xFF1A0A2E),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                    side: const BorderSide(
+                                        color: Color(0xFF2D1B4E))),
+                                title: const Text('Logout?',
+                                    style: TextStyle(color: Colors.white)),
+                                content: const Text(
+                                    'Are you sure you want to logout?',
+                                    style: TextStyle(color: Colors.white60)),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: const Text('Cancel',
+                                        style: TextStyle(color: Colors.white54)),
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFFE74C3C)),
+                                    onPressed: () {
+                                      Navigator.pop(ctx);
+                                      ctx.read<AuthBloc>().add(LogoutEvent());
+                                    },
+                                    child: const Text('Logout'),
+                                  ),
+                                ],
+                              ),
+                            );
                           }
                         },
                         itemBuilder: (_) => [
                           const PopupMenuItem(
                             value: 'stats',
-                            child: Row(
-                              children: [
-                                Icon(Icons.bar_chart,
-                                    color: Color(0xFFFFD700), size: 18),
-                                SizedBox(width: 10),
-                                Text('My Stats',
-                                    style: TextStyle(color: Colors.white)),
-                              ],
-                            ),
+                            child: Row(children: [
+                              Icon(Icons.bar_chart,
+                                  color: Color(0xFFFFD700), size: 18),
+                              SizedBox(width: 10),
+                              Text('My Stats',
+                                  style: TextStyle(color: Colors.white)),
+                            ]),
+                          ),
+                          const PopupMenuItem(
+                            value: 'logout',
+                            child: Row(children: [
+                              Icon(Icons.logout,
+                                  color: Color(0xFFE74C3C), size: 18),
+                              SizedBox(width: 10),
+                              Text('Logout',
+                                  style: TextStyle(color: Color(0xFFE74C3C))),
+                            ]),
                           ),
                         ],
                       ),
@@ -117,11 +154,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   flexibleSpace: FlexibleSpaceBar(
                     background: Stack(
                       children: [
-                        // Cover fills top 220 px; bottom 44 px reserved for avatar
                         Positioned(
                           top: 0, left: 0, right: 0, bottom: 44,
                           child: _CoverPhoto(
-                            
                             coverUrl:    user.coverUrl,
                             isMe:        state.isMe,
                             isUploading: state.uploadingField == 'cover',
@@ -130,7 +165,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 : null,
                           ),
                         ),
-                        // Avatar at bottom-left, half-overlapping the cover edge
                         Positioned(
                           bottom: 0, left: 16,
                           child: _AvatarWidget(
@@ -151,7 +185,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 SliverToBoxAdapter(
                   child: Column(
                     children: [
-                      // ── Follow/Message buttons (other-user profiles only) ──
                       if (!state.isMe)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -170,7 +203,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       const SizedBox(height: 8),
 
-                      // ── Name & info ───────────────────────────────────────
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                         child: Column(
@@ -199,8 +231,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             Text('ID: ${user.id + 100000}',
                                 style: const TextStyle(
                                     color: Colors.white54, fontSize: 13)),
-                            if (user.bio != null &&
-                                user.bio!.isNotEmpty) ...[
+                            if (user.bio != null && user.bio!.isNotEmpty) ...[
                               const SizedBox(height: 8),
                               Text(
                                 user.bio!,
@@ -211,7 +242,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ),
                             ],
                             const SizedBox(height: 10),
-                            // Level badge
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 10, vertical: 4),
@@ -236,7 +266,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       const SizedBox(height: 16),
 
-                      // ── Stats ─────────────────────────────────────────────
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: Row(
@@ -268,7 +297,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 ),
                               ),
                             ),
-                                
                             const SizedBox(width: 10),
                             const _StatPill(
                                 label: 'Streams',
@@ -279,7 +307,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       const SizedBox(height: 16),
 
-                      // ── Wallet (only my profile) ──────────────────────────
                       if (state.isMe)
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -309,11 +336,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       if (state.isMe) const SizedBox(height: 16),
 
-                      // ── Divider ───────────────────────────────────────────
                       const Divider(color: Color(0xFF2D1B4E), height: 1),
                       const SizedBox(height: 16),
 
-                      // ── Recent streams grid ───────────────────────────────
                       const Padding(
                         padding: EdgeInsets.symmetric(horizontal: 16),
                         child: Align(
@@ -366,8 +391,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  // ── Helpers ───────────────────────────────────────────────────────────────
-
   Future<void> _pickImage(BuildContext ctx, String field) async {
     final source = await _showSourcePicker(ctx);
     if (source == null) return;
@@ -379,7 +402,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (xf == null) return;
 
-    // Crop
     final cropped = await ImageCropper().cropImage(
       sourcePath:   xf.path,
       aspectRatio:  field == 'cover'
@@ -525,8 +547,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
-// ── Sub-widgets ────────────────────────────────────────────────────────────────
-
 class _CoverPhoto extends StatelessWidget {
   final String?      coverUrl;
   final bool         isMe;
@@ -547,7 +567,6 @@ class _CoverPhoto extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Cover image or gradient
           coverUrl != null && coverUrl!.isNotEmpty
               ? CachedNetworkImage(
                   imageUrl:   coverUrl!,
@@ -555,13 +574,8 @@ class _CoverPhoto extends StatelessWidget {
                   errorWidget: (_, __, ___) => _GradientBg(),
                 )
               : _GradientBg(),
-
-          // Dark gradient at bottom
           Positioned(
-            bottom: 0,
-            left:   0,
-            right:  0,
-            height: 60,
+            bottom: 0, left: 0, right: 0, height: 60,
             child: Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -575,13 +589,10 @@ class _CoverPhoto extends StatelessWidget {
               ),
             ),
           ),
-
-          // Edit hint
           if (isMe && !isUploading)
             Positioned(
-              bottom: 12,
-              right:  12,
-              child:  Container(
+              bottom: 12, right: 12,
+              child: Container(
                 padding: const EdgeInsets.symmetric(
                     horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
@@ -594,14 +605,11 @@ class _CoverPhoto extends StatelessWidget {
                     Icon(Icons.camera_alt, color: Colors.white70, size: 14),
                     SizedBox(width: 4),
                     Text('Change Cover',
-                        style: TextStyle(
-                            color: Colors.white70, fontSize: 11)),
+                        style: TextStyle(color: Colors.white70, fontSize: 11)),
                   ],
                 ),
               ),
             ),
-
-          // Upload progress
           if (isUploading)
             Container(
               color: Colors.black54,
@@ -658,10 +666,8 @@ class _AvatarWidget extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          // Gold ring frame
           Container(
-            width:  88,
-            height: 88,
+            width:  88, height: 88,
             decoration: BoxDecoration(
               shape:  BoxShape.circle,
               border: Border.all(color: const Color(0xFFFFD700), width: 3),
@@ -676,46 +682,32 @@ class _AvatarWidget extends StatelessWidget {
             child: isUploading
                 ? const Center(
                     child: CircularProgressIndicator(
-                      color:       Color(0xFFFFD700),
-                      strokeWidth: 2,
-                    ),
-                  )
+                      color: Color(0xFFFFD700), strokeWidth: 2))
                 : avatarUrl == null
                     ? const Icon(Icons.person, size: 44, color: Colors.white38)
                     : null,
           ),
-
-          // Camera edit button
           if (isMe && !isUploading)
             Positioned(
-              bottom: 0,
-              right:  0,
-              child:  Container(
-                width:  26,
-                height: 26,
+              bottom: 0, right: 0,
+              child: Container(
+                width: 26, height: 26,
                 decoration: BoxDecoration(
                   color:  const Color(0xFFFFD700),
                   shape:  BoxShape.circle,
-                  border: Border.all(
-                      color: const Color(0xFF0F0A1A), width: 2),
+                  border: Border.all(color: const Color(0xFF0F0A1A), width: 2),
                 ),
-                child: const Icon(Icons.camera_alt,
-                    color: Colors.black, size: 14),
+                child: const Icon(Icons.camera_alt, color: Colors.black, size: 14),
               ),
             ),
-
-          // Online indicator
           Positioned(
-            top:   4,
-            right: 4,
+            top: 4, right: 4,
             child: Container(
-              width:  12,
-              height: 12,
+              width: 12, height: 12,
               decoration: BoxDecoration(
                 color:  const Color(0xFF27AE60),
                 shape:  BoxShape.circle,
-                border: Border.all(
-                    color: const Color(0xFF0F0A1A), width: 2),
+                border: Border.all(color: const Color(0xFF0F0A1A), width: 2),
               ),
             ),
           ),
@@ -729,10 +721,7 @@ class _ActionButtons extends StatelessWidget {
   final bool         isFollowing;
   final VoidCallback onFollow;
 
-  const _ActionButtons({
-    required this.isFollowing,
-    required this.onFollow,
-  });
+  const _ActionButtons({required this.isFollowing, required this.onFollow});
 
   @override
   Widget build(BuildContext context) {
@@ -742,8 +731,7 @@ class _ActionButtons extends StatelessWidget {
           onTap: onFollow,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.symmetric(
-                horizontal: 20, vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
             decoration: BoxDecoration(
               color: isFollowing ? Colors.transparent : const Color(0xFFFFD700),
               border: Border.all(
@@ -765,8 +753,7 @@ class _ActionButtons extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Container(
-          padding: const EdgeInsets.symmetric(
-              horizontal: 16, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           decoration: BoxDecoration(
             border:       Border.all(color: const Color(0xFF6C3483)),
             borderRadius: BorderRadius.circular(20),
@@ -784,46 +771,32 @@ class _StatPill extends StatelessWidget {
   final String value;
   final VoidCallback? onTap;
 
-  const _StatPill({
-    required this.label,
-    required this.value,
-    this.onTap,
-  });
+  const _StatPill({required this.label, required this.value, this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      //color: Colors.transparent,
       onTap: onTap,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 40),
           decoration: BoxDecoration(
-            color: const Color(0xFF1A1035),
+            color:        const Color(0xFF1A1035),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFF2D1B4E)),
+            border:       Border.all(color: const Color(0xFF2D1B4E)),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                value,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              Text(value,
+                  style: const TextStyle(
+                      color: Colors.white, fontSize: 17,
+                      fontWeight: FontWeight.bold)),
               const SizedBox(height: 2),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white54,
-                  fontSize: 11,
-                ),
-              ),
+              Text(label,
+                  style: const TextStyle(
+                      color: Colors.white54, fontSize: 11)),
             ],
           ),
         ),
@@ -840,11 +813,8 @@ class _WalletCard extends StatelessWidget {
   final VoidCallback onTap;
 
   const _WalletCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-    required this.onTap,
+    required this.icon, required this.label, required this.value,
+    required this.color, required this.onTap,
   });
 
   @override
@@ -869,10 +839,8 @@ class _WalletCard extends StatelessWidget {
                           color: Colors.white54, fontSize: 11)),
                   Text(value,
                       style: TextStyle(
-                        color:      color,
-                        fontSize:   17,
-                        fontWeight: FontWeight.bold,
-                      )),
+                          color: color, fontSize: 17,
+                          fontWeight: FontWeight.bold)),
                 ],
               ),
             ],
@@ -904,48 +872,34 @@ class _StatsSheet extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Handle
           Container(
             width: 40, height: 4,
             margin: const EdgeInsets.only(bottom: 20),
             decoration: BoxDecoration(
-              color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+                color: Colors.white24, borderRadius: BorderRadius.circular(2)),
           ),
-
-          // Title
           const Row(
             children: [
-              Icon(Icons.bar_chart,
-                  color: Color(0xFFFFD700), size: 22),
+              Icon(Icons.bar_chart, color: Color(0xFFFFD700), size: 22),
               SizedBox(width: 8),
-              Text(
-                "Live Stats",
-                style: TextStyle(
-                  color:      Colors.white,
-                  fontSize:   18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              Text('Live Stats',
+                  style: TextStyle(
+                      color: Colors.white, fontSize: 18,
+                      fontWeight: FontWeight.bold)),
             ],
           ),
           const SizedBox(height: 20),
-
-          // Stats grid
           Row(
             children: [
               _StatCard(
-                icon:  '🎵',
-                label: 'Audio Days',
-                value: '${user.audioLiveDays}',
-                unit:  'days',
+                icon: '🎵', label: 'Audio Days',
+                value: '${user.audioLiveDays}', unit: 'days',
                 color: const Color(0xFF9B59B6),
               ),
               const SizedBox(width: 12),
               _StatCard(
-                icon:  '🎥',
-                label: 'Video Days',
-                value: '${user.videoLiveDays}',
-                unit:  'days',
+                icon: '🎥', label: 'Video Days',
+                value: '${user.videoLiveDays}', unit: 'days',
                 color: const Color(0xFF3498DB),
               ),
             ],
@@ -954,18 +908,14 @@ class _StatsSheet extends StatelessWidget {
           Row(
             children: [
               _StatCard(
-                icon:  '⏱',
-                label: 'Total Live Time',
+                icon: '⏱', label: 'Total Live Time',
                 value: _fmtTime(user.totalLiveHours, user.totalLiveMinutes),
-                unit:  '',
-                color: const Color(0xFFE74C3C),
+                unit: '', color: const Color(0xFFE74C3C),
               ),
               const SizedBox(width: 12),
               _StatCard(
-                icon:  '👥',
-                label: 'Followers',
-                value: '${user.followerCount}',
-                unit:  'people',
+                icon: '👥', label: 'Followers',
+                value: '${user.followerCount}', unit: 'people',
                 color: const Color(0xFF27AE60),
               ),
             ],
@@ -974,23 +924,18 @@ class _StatsSheet extends StatelessWidget {
           Row(
             children: [
               _StatCard(
-                icon:  '🪙',
-                label: 'Coins',
-                value: '${user.coinBalance}',
-                unit:  '',
+                icon: '🪙', label: 'Coins',
+                value: '${user.coinBalance}', unit: '',
                 color: const Color(0xFFFFD700),
               ),
               const SizedBox(width: 12),
               _StatCard(
-                icon:  '💎',
-                label: 'Diamonds',
-                value: '${user.diamondBalance}',
-                unit:  '',
+                icon: '💎', label: 'Diamonds',
+                value: '${user.diamondBalance}', unit: '',
                 color: const Color(0xFF3498DB),
               ),
             ],
           ),
-
           const SizedBox(height: 8),
           const Text(
             '🏅 A day is counted once you complete 40 mins in a single live session',
@@ -1011,11 +956,8 @@ class _StatCard extends StatelessWidget {
   final Color  color;
 
   const _StatCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.unit,
-    required this.color,
+    required this.icon, required this.label, required this.value,
+    required this.unit, required this.color,
   });
 
   @override
@@ -1032,25 +974,18 @@ class _StatCard extends StatelessWidget {
             children: [
               Text(icon, style: const TextStyle(fontSize: 24)),
               const SizedBox(height: 8),
-              Text(
-                value,
-                style: TextStyle(
-                  color:      color,
-                  fontSize:   22,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
+              Text(value,
+                  style: TextStyle(
+                      color: color, fontSize: 22,
+                      fontWeight: FontWeight.w400)),
               if (unit.isNotEmpty)
                 Text(unit,
                     style: TextStyle(
-                        color:    color.withOpacity(0.7),
-                        fontSize: 11)),
+                        color: color.withOpacity(0.7), fontSize: 11)),
               const SizedBox(height: 4),
-              Text(
-                label,
-                style: const TextStyle(
-                    color: Colors.white54, fontSize: 11),
-              ),
+              Text(label,
+                  style: const TextStyle(
+                      color: Colors.white54, fontSize: 11)),
             ],
           ),
         ),

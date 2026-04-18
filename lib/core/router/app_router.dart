@@ -6,6 +6,8 @@ import '../di/injection.dart';
 import '../../features/auth/bloc/auth_bloc.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/leaderboard/leaderboard_screen.dart';
+import '../../features/newsfeed/newsfeed_screen.dart';
+import '../../features/newsfeed/create_post_screen.dart';
 import '../../features/notifications/screens/notifications_screen.dart';
 import '../../features/auth/screens/register_screen.dart';
 import '../../features/game/game_screen.dart';
@@ -64,6 +66,16 @@ class AppRouter {
         ),
       ),
 
+      GoRoute(
+        path:    '/newsfeed',
+        builder: (_, __) => const NewsfeedScreen(),
+        routes: [
+          GoRoute(
+            path:    'create',
+            builder: (_, __) => const CreatePostScreen(),
+          ),
+        ],
+      ),
       GoRoute(
         path:    '/leaderboard',
         builder: (_, __) => const LeaderboardScreen(),

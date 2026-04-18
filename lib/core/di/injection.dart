@@ -5,6 +5,8 @@ import '../api/api_client.dart';
 import '../api/auth_api.dart';
 import '../api/gift_api.dart';
 import '../api/media_api.dart';
+import '../api/banner_api.dart';
+import '../api/post_api.dart';
 import '../api/leaderboard_api.dart';
 import '../api/notification_api.dart';
 import '../api/room_api.dart';
@@ -45,6 +47,10 @@ Future<void> configureDependencies() async {
       NotificationApi(client: getIt<ApiClient>()));
   getIt.registerSingleton<LeaderboardApi>(
       LeaderboardApi(client: getIt<ApiClient>()));
+  getIt.registerSingleton<BannerApi>(
+      BannerApi(client: getIt<ApiClient>()));
+  getIt.registerSingleton<PostApi>(
+      PostApi(client: getIt<ApiClient>()));
 
   // ── Services ──────────────────────────────────────────────────────────────
   getIt.registerSingleton<RealtimeService>(

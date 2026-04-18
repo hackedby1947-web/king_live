@@ -12,7 +12,20 @@
           "package_name": "com.example.kinglive"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "270869678243-ash1h40fk0lihkcga7j38idn2pmek3sc.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.kinglive",
+            "certificate_hash": "3db90fcc1c36c41df56a3e505d89920896852e58"
+          }
+        },
+        {
+          "client_id": "270869678243-is58dg3lu9n428hgqlnle261t6s56tke.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAT9VrQnLV1Pv7XlAeRL76hbYtdDEVY4-c"
@@ -20,7 +33,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "270869678243-is58dg3lu9n428hgqlnle261t6s56tke.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "270869678243-fsvedudi7qfp237djdr2b4lq101suu31.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.kinglive"
+              }
+            }
+          ]
         }
       }
     }

@@ -78,6 +78,26 @@ class AuthApi {
     return AppUser.fromJson(res);
   }
 
+  Future<AuthResult> googleLogin({
+    required String idToken,
+    required String googleId,
+    String? email,
+    String? displayName,
+    String? avatarUrl,
+  }) async {
+    final res = await _client.post('/auth/google', data: {
+      'id_token':     idToken,
+      'google_id':    googleId,
+      'email':        email,
+      'display_name': displayName,
+      'avatar_url':   avatarUrl,
+    }) as Map<String, dynamic>;
+
+    final token = res['token'] as String;
+    final user  = AppUser.fromJson(res['user'] as Map<String, dynamic>);
+    return AuthResult(token: token, user: user);
+  }
+
   Future<void> logout() => _client.post('/auth/logout');
 
   // ── Profile ───────────────────────────────────────────────────────────────
