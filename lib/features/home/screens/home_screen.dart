@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../widgets/home_banner_slider.dart';
+import 'package:king_live/features/home/widgets/home_banner_slider.dart';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shimmer/shimmer.dart';
@@ -12,6 +13,7 @@ import '../../../core/models/live_room.dart';
 import '../bloc/home_bloc.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../notifications/bloc/notification_bloc.dart';
+//import '../widgets/home_banner_slider.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -316,7 +318,7 @@ class _RoomGrid extends StatelessWidget {
                       final room = state.rooms[i];
                       return _RoomCard(
                         room:  room,
-                        onTap: () => context.push('/live/\${room.id}'),
+                        onTap: () => context.push('/live/${room.id}'),
                       );
                     },
                     childCount: state.rooms.length + (state.hasMore ? 2 : 0),

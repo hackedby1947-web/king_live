@@ -55,9 +55,9 @@ class _WalletScreenState extends State<WalletScreen>
 // ── Coins tab ─────────────────────────────────────────────────────────────────
 
 String _fmt(int n) {
-  if (n >= 1000000) return '\${(n / 1000000).toStringAsFixed(1)}M';
-  if (n >= 1000)    return '\${(n / 1000).toStringAsFixed(1)}K';
-  return '\$n';
+  if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
+  if (n >= 1000)    return '${(n / 1000).toStringAsFixed(1)}K';
+  return '$n';
 }
 
 class _CoinsTab extends StatelessWidget {
@@ -215,7 +215,7 @@ class _DiamondsTab extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '≈ \\${usd.toStringAsFixed(2)} USD',
+                        '≈ \$${usd.toStringAsFixed(2)} USD',
                         style: const TextStyle(
                             color: Colors.white54, fontSize: 13)),
                       const SizedBox(height: 2),

@@ -451,7 +451,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
               final roomId = state.roomId;
               final title  = state.host?['display_name'] as String? ?? 'King Live';
               Share.share(
-                '🔴 \$title is live! Join the stream:\nhttps://luxliveapi.nebulaqueststudios.com/live/\$roomId',
+                '🔴 ${title} is live! Join the stream:\nhttps://luxliveapi.nebulaqueststudios.com/live/${roomId}',
                 subject: 'Watch $title on King Live',
               );
             },
