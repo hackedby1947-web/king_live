@@ -22,6 +22,11 @@ class UpdateBioEvent extends ProfileEvent {
   UpdateBioEvent(this.bio);
 }
 
+class UpdateDisplayNameEvent extends ProfileEvent {
+  final String displayName;
+  UpdateDisplayNameEvent(this.displayName);
+}
+
 class ToggleFollowEvent extends ProfileEvent {
   final int targetUserId;
   final bool isFollowing;

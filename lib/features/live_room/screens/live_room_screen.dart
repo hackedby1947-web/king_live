@@ -13,6 +13,7 @@ import '../../../core/api/room_api.dart';
 import '../bloc/live_room_bloc.dart';
 import '../../../core/services/agora_service.dart';
 import '../widgets/audio_seat_board.dart';
+import '../../profile/widgets/short_profile_sheet.dart';
 import '../widgets/chat_overlay.dart';
 import '../widgets/gift_animation_layer.dart';
 import '../widgets/gift_panel.dart';
@@ -101,6 +102,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           p.pendingCallRequest  != c.pendingCallRequest ||
           p.callRequestPending  != c.callRequestPending ||
           p.callFeedback        != c.callFeedback ||
+          p.giftError           != c.giftError ||
           p.pendingPkInvite     != c.pendingPkInvite ||
           p.pkBlocked           != c.pkBlocked,
       listener: (ctx, state) {
@@ -165,6 +167,22 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         }
 
         // Call rejected / full feedback for viewer
+        // Gift insufficient balance error
+        if (state.giftError != null) {
+          ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+            content: Row(children: [
+              const Text('🪙 ', style: TextStyle(fontSize: 16)),
+              Expanded(child: Text(state.giftError!,
+                  style: const TextStyle(color: Colors.white))),
+            ]),
+            backgroundColor: const Color(0xFFE74C3C),
+            duration:        const Duration(seconds: 3),
+            behavior:        SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10)),
+          ));
+        }
+
         if (state.callFeedback != null) {
           final msg = state.callFeedback == 'rejected'
               ? 'Your call request was declined by the host'
@@ -267,9 +285,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             agoraJoined:         state.agoraJoined,
             remoteHostUid:       state.remoteHostUid,
             channelId:           state.channelId,
-            hostAvatarUrl:       state.host?['avatar_url']   as String?,
-            hostDisplayName:     state.host?['display_name'] as String?
-                                 ?? state.host?['username']  as String?,
+            // When co-host camera is off, show their own pic not host's
+            hostAvatarUrl:       state.isMeInCall && state.isCameraOff
+                ? state.currentUserAvatar
+                : state.host?['avatar_url'] as String?,
+            hostDisplayName:     state.isMeInCall && state.isCameraOff
+                ? state.currentUsername
+                : (state.host?['display_name'] as String?
+                   ?? state.host?['username']  as String?),
           )
         else
           _AudioBg(
@@ -901,21 +924,22 @@ class _TopBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          // Coin balance
+          // Host's diamond balance (visible to all)
           _Pill(
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('🪙', style: TextStyle(fontSize: 11)),
+                const Text('💎', style: TextStyle(fontSize: 11)),
                 const SizedBox(width: 3),
-                Text('${state.userCoinBalance}',
+                Text('${state.hostDiamondBalance}',
                     style: const TextStyle(
-                      color:      Color(0xFFFFD700),
+                      color:      Color(0xFF3498DB),
                       fontSize:   11,
                     )),
               ],
             ),
           ),
+
           const SizedBox(width: 6),
           // Close
           GestureDetector(
@@ -1483,6 +1507,7 @@ class _ViewersSheetState extends State<_ViewersSheet> {
                       return ListTile(
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 4, vertical: 2),
+                        onTap: () => ShortProfileSheet.show(context, id),
                         leading: Stack(
                           children: [
                             CircleAvatar(
@@ -1537,6 +1562,7 @@ class _ViewersSheetState extends State<_ViewersSheet> {
                                 ? _HostViewerActions(
                                     userId:   id,
                                     username: username,
+                                    bloc:     context.read<LiveRoomBloc>(),
                                   )
                                 : isLoading
                                     ? const SizedBox(
@@ -1706,9 +1732,14 @@ class _MusicMiniBar extends StatelessWidget {
 // ── Host viewer actions ───────────────────────────────────────────────────────
 
 class _HostViewerActions extends StatelessWidget {
-  final String userId;
-  final String username;
-  const _HostViewerActions({required this.userId, required this.username});
+  final String       userId;
+  final String       username;
+  final LiveRoomBloc bloc;
+  const _HostViewerActions({
+    required this.userId,
+    required this.username,
+    required this.bloc,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1727,7 +1758,6 @@ class _HostViewerActions extends StatelessWidget {
   }
 
   void _show(BuildContext context) {
-    final bloc = context.read<LiveRoomBloc>();
     showModalBottomSheet(
       context:         context,
       backgroundColor: const Color(0xFF1A0A2E),

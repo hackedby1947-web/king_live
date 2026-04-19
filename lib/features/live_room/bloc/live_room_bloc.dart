@@ -159,7 +159,12 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         currentBgUrl:        roomData['current_bg_url'] as String?,
         currentUsername:     roomData['current_username']  as String? ?? '',
         currentUserAvatar:   roomData['current_user_avatar'] as String?,
-        userCoinBalance:     roomData['user_coin_balance']   as int?    ?? 0,
+        userCoinBalance:     roomData['user_coin_balance']     as int? ?? 0,
+        hostDiamondBalance:  roomData['host_diamond_balance']  as int? ?? 0,
+        // Only set viewerCount from API if WS room.state hasn't set it yet
+        viewerCount:         state.viewerCount > 0
+            ? state.viewerCount
+            : (roomData['viewer_count'] as int? ?? 0),
       ));
 
       // Init Agora
@@ -302,6 +307,25 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         if (existing.length > 200) existing.removeAt(0);
         emit(state.copyWith(chatMessages: existing));
 
+      case 'balance.update':
+        final newCoins = ev.data['coin_balance'] as int?;
+        if (newCoins != null) {
+          emit(state.copyWith(userCoinBalance: newCoins));
+        }
+
+      case 'gift.error':
+        emit(state.copyWith(
+          giftError: ev.data['message'] as String? ?? 'Not enough coins.',
+        ));
+        // Auto-clear after 3 seconds
+        Future.delayed(const Duration(seconds: 3), () {
+          if (!isClosed) add(RealtimeEventReceived(
+            RealtimeEvent(type: '_clear_gift_error', data: {})));
+        });
+
+      case '_clear_gift_error':
+        emit(state.copyWith(clearGiftError: true));
+
       case 'gift.animation':
 
           // show animation
@@ -351,8 +375,10 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         if (!newViewers.any((v) => v['user_id'] == joined['user_id'])) {
           newViewers.add(joined);
         }
+        // Use authoritative count from server if provided, else increment
+        final joinedVc = ev.data['viewer_count'] as int?;
         emit(state.copyWith(
-          viewerCount:   state.viewerCount + 1,
+          viewerCount:   joinedVc ?? (state.viewerCount + 1),
           activeViewers: newViewers,
         ));
 
@@ -361,7 +387,9 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         final updated = state.activeViewers
             .where((v) => v['user_id'] != leftId)
             .toList();
-        final vc = state.viewerCount - 1;
+        // Use authoritative count from server if provided
+        final leftVc = ev.data['viewer_count'] as int?;
+        final vc     = leftVc ?? (state.viewerCount - 1);
         emit(state.copyWith(
           viewerCount:   vc < 0 ? 0 : vc,
           activeViewers: updated,
@@ -547,12 +575,13 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         }
 
       case 'call.joined':
-        // A new co-broadcaster joined the call
+        // A new co-broadcaster joined the call — camera OFF by default
         final newParticipant = CallParticipant(
-          uid:      ev.data['agora_uid'] as int?   ?? 0,
-          userId:   ev.data['user_id'].toString(),
-          username: ev.data['username'] as String? ?? '',
-          avatarUrl: ev.data['avatar'] as String?,
+          uid:        ev.data['agora_uid'] as int?   ?? 0,
+          userId:     ev.data['user_id'].toString(),
+          username:   ev.data['username'] as String? ?? '',
+          avatarUrl:  ev.data['avatar'] as String?,
+          isCameraOff: true, // camera off until they turn it on
         );
         final participants = List<CallParticipant>.from(state.callParticipants);
         if (!participants.any((p) => p.userId == newParticipant.userId)) {
@@ -582,11 +611,15 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
       case 'call.accepted':
         // Our call join was accepted — promote to Agora broadcaster
-        emit(state.copyWith(isMeInCall: true, callRequestPending: false));
-        // Schedule async Agora promotion after emit
+        // Camera starts OFF by default — user can turn it on manually
+        emit(state.copyWith(
+          isMeInCall:   true,
+          callRequestPending: false,
+          isCameraOff:  true,
+        ));
         Future.microtask(() async {
           await _agora.setClientRole(true);
-          await _agora.startVideoPreview(); // start sending video
+          // Do NOT start video preview — camera is off by default
         });
 
       case 'call.rejected':
@@ -649,6 +682,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
               userId:    seatData['user_id']?.toString(),
               username:  seatData['username'] as String?,
               avatarUrl: seatData['avatar']   as String?,
+              isLocked:  seatData['is_locked'] as bool? ?? false,
             );
           }
         }
@@ -665,11 +699,12 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           callParticipants = rawCallParticipants
               .whereType<Map<String, dynamic>>()
               .map((p) => CallParticipant(
-                    uid:       p['agora_uid'] as int? ??
-                               int.tryParse(p['user_id']?.toString() ?? '0') ?? 0,
-                    userId:    p['user_id']?.toString() ?? '',
-                    username:  p['username']  as String? ?? '',
-                    avatarUrl: p['avatar']    as String?,
+                    uid:         p['agora_uid'] as int? ??
+                                 int.tryParse(p['user_id']?.toString() ?? '0') ?? 0,
+                    userId:      p['user_id']?.toString() ?? '',
+                    username:    p['username']  as String? ?? '',
+                    avatarUrl:   p['avatar']    as String?,
+                    isCameraOff: p['camera_off'] as bool? ?? true,
                   ))
               .toList();
         }

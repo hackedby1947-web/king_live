@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/api/post_api.dart';
+import '../profile/widgets/short_profile_sheet.dart';
 import '../../core/di/injection.dart';
 import '../../features/auth/bloc/auth_bloc.dart';
 
@@ -158,7 +159,7 @@ class _NewsfeedScreenState extends State<NewsfeedScreen> {
                     post:       _posts[i],
                     onLike:     () => _toggleLike(_posts[i]['id'] as int),
                     onComment:  () => _openComments(_posts[i]),
-                    onUserTap:  (uid) => context.push('/profile/$uid'),
+                    onUserTap:  (uid) => ShortProfileSheet.show(context, uid),
                   );
                 },
               ),

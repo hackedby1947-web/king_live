@@ -90,6 +90,7 @@ class LiveRoomState {
   final String?      pkChannelId;  // shared Agora channel during PK
   final int?         pkOpponentUid; // opponent's Agora UID in PK channel // true while waiting for host response
   final String?      callFeedback;       // 'rejected' | 'full' | null
+  final String?      giftError;          // error message from server
   final bool         isFollowingHost;
   // Incoming PK invite shown as floating overlay
   final Map<String, dynamic>? pendingPkInvite;
@@ -102,6 +103,7 @@ class LiveRoomState {
   final bool                   isMusicPlaying;
   final CallRequest?          pendingCallRequest; // for host dialog
   final bool pkBlocked;
+  final int hostDiamondBalance;
 
   const LiveRoomState({
     this.roomId             = '',
@@ -138,6 +140,7 @@ class LiveRoomState {
     this.pkChannelId,
     this.pkOpponentUid,
     this.callFeedback,
+    this.giftError,
     this.isFollowingHost    = false,
     this.pendingPkInvite,
     this.callParticipants      = const [],
@@ -147,6 +150,7 @@ class LiveRoomState {
     this.currentMusicTrack,
     this.isMusicPlaying = false,
     this.pendingCallRequest,
+    this.hostDiamondBalance = 0,
     this.pkBlocked = false,
   });
 
@@ -180,6 +184,7 @@ class LiveRoomState {
     bool?         isBanned,
     BanInfo?      banInfo,
     int?          userCoinBalance,
+    int?          hostDiamondBalance,
     String?       currentUserId,
     String?       currentUsername,
     String?       currentUserAvatar,
@@ -188,6 +193,8 @@ class LiveRoomState {
     String?       pkChannelId,
     int?          pkOpponentUid,
     String?       callFeedback,
+    bool          clearGiftError = false,
+    String?       giftError,
     bool          clearCallFeedback = false,
     bool?         isFollowingHost,
     Map<String, dynamic>? pendingPkInvite,
@@ -231,7 +238,8 @@ class LiveRoomState {
         hostUid:            hostUid            ?? this.hostUid,
         isBanned:           isBanned           ?? this.isBanned,
         banInfo:            banInfo            ?? this.banInfo,
-        userCoinBalance:    userCoinBalance    ?? this.userCoinBalance,
+        userCoinBalance:        userCoinBalance        ?? this.userCoinBalance,
+        hostDiamondBalance:     hostDiamondBalance     ?? this.hostDiamondBalance,
         currentUserId:      currentUserId      ?? this.currentUserId,
         currentUsername:    currentUsername    ?? this.currentUsername,
         currentUserAvatar:  currentUserAvatar  ?? this.currentUserAvatar,
@@ -240,6 +248,7 @@ class LiveRoomState {
         pkChannelId:          pkChannelId          ?? this.pkChannelId,
         pkOpponentUid:        pkOpponentUid        ?? this.pkOpponentUid,
         callFeedback:         clearCallFeedback ? null : (callFeedback ?? this.callFeedback),
+        giftError:            clearGiftError    ? null : (giftError    ?? this.giftError),
         isFollowingHost:      isFollowingHost      ?? this.isFollowingHost,
         pendingPkInvite:     clearPkInvite ? null : (pendingPkInvite ?? this.pendingPkInvite),
         callParticipants:   callParticipants   ?? this.callParticipants,

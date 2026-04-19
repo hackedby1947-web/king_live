@@ -117,6 +117,20 @@ class AuthApi {
     await _client.post('/auth/device-token', data: {'device_token': token});
   }
 
+  Future<List<dynamic>> getMyBannedUsers() async {
+    final res = await _client.get('/users/my-bans');
+    return res is List ? res : [];
+  }
+
+  Future<void> unbanUser(String userId) async {
+    await _client.delete('/users/$userId/ban');
+  }
+
+  Future<List<dynamic>> getUserRooms(String userId) async {
+    final res = await _client.get('/users/$userId/rooms');
+    return res is List ? res : (res as Map)['data'] as List? ?? [];
+  }
+
   Future<void> followUser(String userId) async {
     await _client.post('/users/$userId/follow');
   }
@@ -125,7 +139,4 @@ class AuthApi {
     await _client.delete('/users/$userId/follow');
   }
 
-  // Future<void> updateDeviceToken(String token) async {
-  //   await _client.post('/auth/device-token', data: {'device_token': token});
-  // }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/models/chat_message.dart';
+import '../../profile/widgets/short_profile_sheet.dart';
 
 class ChatOverlay extends StatefulWidget {
   final List<ChatMessage> messages;
@@ -57,19 +58,22 @@ class _Bubble extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          CircleAvatar(
-            radius: 12,
-            backgroundImage:
-                msg.avatarUrl != null ? NetworkImage(msg.avatarUrl!) : null,
-            backgroundColor: const Color(0xFF2D1B4E),
-            child: msg.avatarUrl == null
-                ? Text(
-                    msg.username.isNotEmpty
-                        ? msg.username[0].toUpperCase()
-                        : '?',
-                    style: const TextStyle(fontSize: 10, color: Colors.white),
-                  )
-                : null,
+          GestureDetector(
+            onTap: () => ShortProfileSheet.show(context, msg.userId),
+            child: CircleAvatar(
+              radius: 12,
+              backgroundImage:
+                  msg.avatarUrl != null ? NetworkImage(msg.avatarUrl!) : null,
+              backgroundColor: const Color(0xFF2D1B4E),
+              child: msg.avatarUrl == null
+                  ? Text(
+                      msg.username.isNotEmpty
+                          ? msg.username[0].toUpperCase()
+                          : '?',
+                      style: const TextStyle(fontSize: 10, color: Colors.white),
+                    )
+                  : null,
+            ),
           ),
           const SizedBox(width: 6),
           Flexible(

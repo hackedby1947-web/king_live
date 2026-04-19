@@ -1,12 +1,11 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:google_sign_in/google_sign_in.dart';
+
 import '../../../core/api/auth_api.dart';
 import '../../../core/services/realtime_service.dart';
 import '../../../core/models/app_user.dart';
-
-
+import 'package:google_sign_in/google_sign_in.dart';
 part 'auth_event.dart';
 
 
@@ -31,6 +30,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<SendOtpEvent>(_onSendOtp);
     on<VerifyOtpEvent>(_onVerifyOtp);
     on<LogoutEvent>(_onLogout);
+    on<RefreshUserEvent>(_onRefreshUser);
     on<GoogleLoginEvent>(_onGoogleLogin);
   }
 
@@ -137,6 +137,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     } catch (ex) {
       emit(AuthError(_clean(ex)));
     }
+  }
+
+  Future<void> _onRefreshUser(
+      RefreshUserEvent e, Emitter<AuthState> emit) async {
+    try {
+      final user = await _authApi.me();
+      emit(AuthAuthenticated(user));
+    } catch (_) {}
   }
 
   Future<void> _onLogout(LogoutEvent e, Emitter<AuthState> emit) async {

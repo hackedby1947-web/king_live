@@ -6,6 +6,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:king_live/core/api/auth_api.dart';
+import 'package:king_live/core/di/injection.dart';
 import 'package:king_live/core/models/app_user.dart';
 import 'package:king_live/features/profile/widgets/followers_sheet.dart';
 
@@ -73,20 +75,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   actions: [
                     if (state.isMe)
                       IconButton(
-                        icon:      const Icon(Icons.edit_outlined, color: Colors.white),
+                        icon: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color:  Colors.black.withOpacity(0.55),
+                            shape:  BoxShape.circle,
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: const Icon(Icons.edit_outlined,
+                              color: Colors.white, size: 18),
+                        ),
                         onPressed: () => _showEditSheet(ctx, user.bio ?? ''),
                       ),
                     if (state.isMe)
                       PopupMenuButton<String>(
-                        icon:  const Icon(Icons.settings_outlined,
-                            color: Colors.white),
+                        icon: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color:  Colors.black.withOpacity(0.55),
+                            shape:  BoxShape.circle,
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: const Icon(Icons.settings_outlined,
+                              color: Colors.white, size: 18),
+                        ),
                         color: const Color(0xFF1A0A2E),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                             side: const BorderSide(
                                 color: Color(0xFF2D1B4E))),
                         onSelected: (val) {
-                          if (val == 'stats') {
+                          if (val == 'bans') {
+                            showModalBottomSheet(
+                              context:            ctx,
+                              isScrollControlled: true,
+                              backgroundColor:    Colors.transparent,
+                              builder: (_) => const _BannedUsersSheet(),
+                            );
+                          } else if (val == 'stats') {
                             showModalBottomSheet(
                               context:            ctx,
                               isScrollControlled: true,
@@ -135,6 +161,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   color: Color(0xFFFFD700), size: 18),
                               SizedBox(width: 10),
                               Text('My Stats',
+                                  style: TextStyle(color: Colors.white)),
+                            ]),
+                          ),
+                          const PopupMenuItem(
+                            value: 'bans',
+                            child: Row(children: [
+                              Icon(Icons.block,
+                                  color: Colors.orange, size: 18),
+                              SizedBox(width: 10),
+                              Text('Banned Users',
                                   style: TextStyle(color: Colors.white)),
                             ]),
                           ),
@@ -224,6 +260,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   const SizedBox(width: 6),
                                   const Icon(Icons.verified,
                                       color: Color(0xFFFFD700), size: 18),
+                                ],
+                                if (state.isMe) ...[
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () => _editDisplayName(ctx, user.displayName ?? user.username),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(4),
+                                      decoration: BoxDecoration(
+                                        color:  Colors.black.withOpacity(0.45),
+                                        shape:  BoxShape.circle,
+                                        border: Border.all(color: Colors.white24),
+                                      ),
+                                      child: const Icon(Icons.edit,
+                                          color: Colors.white, size: 12),
+                                    ),
+                                  ),
                                 ],
                               ],
                             ),
@@ -388,6 +440,54 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         );
       },
+    );
+  }
+
+  void _editDisplayName(BuildContext ctx, String current) {
+    final ctrl = TextEditingController(text: current);
+    showDialog(
+      context: ctx,
+      builder: (_) => AlertDialog(
+        backgroundColor: const Color(0xFF1A0A2E),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xFF2D1B4E))),
+        title: const Text('Edit Display Name',
+            style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: ctrl,
+          autofocus:  true,
+          maxLength:  30,
+          style:      const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            hintText:     'Your display name',
+            hintStyle:    TextStyle(color: Colors.white38),
+            counterStyle: TextStyle(color: Colors.white24),
+            enabledBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: Color(0xFF6C3483))),
+            focusedBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: Color(0xFFFFD700))),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel',
+                style: TextStyle(color: Colors.white54)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final name = ctrl.text.trim();
+              if (name.isNotEmpty) {
+                ctx.read<ProfileBloc>()
+                    .add(UpdateDisplayNameEvent(name));
+              }
+              Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -990,4 +1090,158 @@ class _StatCard extends StatelessWidget {
           ),
         ),
       );
+}
+
+// ── Banned Users Sheet ────────────────────────────────────────────────────────
+
+class _BannedUsersSheet extends StatefulWidget {
+  const _BannedUsersSheet();
+
+  @override
+  State<_BannedUsersSheet> createState() => _BannedUsersSheetState();
+}
+
+class _BannedUsersSheetState extends State<_BannedUsersSheet> {
+  final _api   = getIt<AuthApi>();
+  List<dynamic> _bans    = [];
+  bool          _loading = true;
+  final Set<int> _unbanning = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final bans = await _api.getMyBannedUsers();
+      setState(() { _bans = bans; _loading = false; });
+    } catch (_) {
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _unban(int userId) async {
+    setState(() => _unbanning.add(userId));
+    try {
+      await _api.unbanUser(userId.toString());
+      setState(() => _bans.removeWhere((b) => b['user_id'] == userId));
+    } catch (_) {}
+    setState(() => _unbanning.remove(userId));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.65,
+      decoration: const BoxDecoration(
+        color:        Color(0xFF1A0A2E),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 40, height: 4,
+            margin: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(2)),
+          ),
+          const Text('Banned Users',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          const Divider(color: Colors.white12),
+          Expanded(child: _loading
+              ? const Center(
+                  child: CircularProgressIndicator(
+                      color: Color(0xFFFFD700)))
+              : _bans.isEmpty
+                  ? const Center(
+                      child: Text('No banned users',
+                          style: TextStyle(
+                              color: Colors.white38, fontSize: 14)))
+                  : ListView.separated(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      itemCount:   _bans.length,
+                      separatorBuilder: (_, __) =>
+                          const Divider(color: Colors.white10, height: 1),
+                      itemBuilder: (_, i) {
+                        final b         = _bans[i] as Map<String, dynamic>;
+                        final userId    = b['user_id'] as int;
+                        final username  = b['username']     as String? ?? '';
+                        final dispName  = b['display_name'] as String?;
+                        final avatarUrl = b['avatar_url']   as String?;
+                        final level     = b['level']        as int? ?? 1;
+                        final roomId    = b['room_id']      as String?;
+                        final isUnbanning = _unbanning.contains(userId);
+
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 2),
+                          leading: CircleAvatar(
+                            radius:          22,
+                            backgroundColor: const Color(0xFF2D1B4E),
+                            backgroundImage: avatarUrl != null
+                                ? CachedNetworkImageProvider(avatarUrl)
+                                : null,
+                            child: avatarUrl == null
+                                ? Text(
+                                    username.isNotEmpty
+                                        ? username[0].toUpperCase()
+                                        : '?',
+                                    style: const TextStyle(
+                                        color: Colors.white))
+                                : null,
+                          ),
+                          title: Text(
+                            dispName ?? username,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13),
+                          ),
+                          subtitle: Text(
+                            roomId != null
+                                ? 'Room ban'
+                                : 'Banned',
+                            style: const TextStyle(
+                                color: Colors.white38, fontSize: 11),
+                          ),
+                          trailing: isUnbanning
+                              ? const SizedBox(
+                                  width: 20, height: 20,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Color(0xFFFFD700)))
+                              : GestureDetector(
+                                  onTap: () => _unban(userId),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white10,
+                                      borderRadius:
+                                          BorderRadius.circular(14),
+                                      border: Border.all(
+                                          color: Colors.white24),
+                                    ),
+                                    child: const Text('Unban',
+                                        style: TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 12)),
+                                  ),
+                                ),
+                        );
+                      },
+                    )),
+        ],
+      ),
+    );
+  }
 }

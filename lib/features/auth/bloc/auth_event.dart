@@ -35,3 +35,5 @@ class VerifyOtpEvent extends AuthEvent {
 class GoogleLoginEvent extends AuthEvent {}
 
 class LogoutEvent extends AuthEvent {}
+
+class RefreshUserEvent extends AuthEvent {}

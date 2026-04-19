@@ -26,6 +26,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     on<UploadAvatarEvent>(_onUploadAvatar);
     on<UploadCoverEvent>(_onUploadCover);
     on<UpdateBioEvent>(_onUpdateBio);
+    on<UpdateDisplayNameEvent>(_onUpdateDisplayName);
     on<ToggleFollowEvent>(_onToggleFollow);
   }
 
@@ -96,6 +97,15 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         error:       ex.toString().replaceAll('Exception: ', ''),
       ));
     }
+  }
+
+  Future<void> _onUpdateDisplayName(
+      UpdateDisplayNameEvent e, Emitter<ProfileState> emit) async {
+    try {
+      await _authApi.updateProfile({'display_name': e.displayName});
+      final updated = await _authApi.me();
+      emit(state.copyWith(user: updated));
+    } catch (_) {}
   }
 
   Future<void> _onUpdateBio(

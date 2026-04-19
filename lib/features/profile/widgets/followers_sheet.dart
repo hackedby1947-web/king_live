@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/api/auth_api.dart';
 import '../../../core/di/injection.dart';
+import 'short_profile_sheet.dart';
 
 /// Shows followers OR following list for a user.
 /// Loads data itself from API. Caller just passes userId and mode.
@@ -160,6 +161,7 @@ class _FollowersSheetState extends State<FollowersSheet> {
         return ListTile(
           contentPadding: const EdgeInsets.symmetric(
               horizontal: 4, vertical: 4),
+          onTap: () => ShortProfileSheet.show(context, id.toString()),
           leading: CircleAvatar(
             radius:          22,
             backgroundColor: const Color(0xFF2D1B4E),

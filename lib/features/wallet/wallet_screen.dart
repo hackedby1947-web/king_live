@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../auth/bloc/auth_bloc.dart';
+//import '../auth/bloc/auth_event.dart';
 
 import '../../core/models/coin_package.dart';
 
@@ -173,8 +174,20 @@ class _CoinsTab extends StatelessWidget {
 
 // ── Diamonds tab ──────────────────────────────────────────────────────────────
 
-class _DiamondsTab extends StatelessWidget {
+class _DiamondsTab extends StatefulWidget {
   const _DiamondsTab();
+
+  @override
+  State<_DiamondsTab> createState() => _DiamondsTabState();
+}
+
+class _DiamondsTabState extends State<_DiamondsTab> {
+  @override
+  void initState() {
+    super.initState();
+    // Refresh user data to get latest diamond balance
+    context.read<AuthBloc>().add(RefreshUserEvent());
+  }
 
   @override
   Widget build(BuildContext context) {
