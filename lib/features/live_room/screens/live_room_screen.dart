@@ -31,6 +31,7 @@ import '../widgets/video_layer.dart';
 class LiveRoomScreen extends StatefulWidget {
   final String  roomId;
   final bool    isHost;
+  final bool    feedMode; // true = opened from swipe feed
   final String? preloadToken;
   final String? preloadChannelId;
 
@@ -38,6 +39,7 @@ class LiveRoomScreen extends StatefulWidget {
     super.key,
     required this.roomId,
     required this.isHost,
+    this.feedMode = false,
     this.preloadToken,
     this.preloadChannelId,
   });

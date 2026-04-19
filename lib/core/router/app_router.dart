@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:king_live/core/models/live_room.dart';
 
 import '../di/injection.dart';
 import '../../features/auth/bloc/auth_bloc.dart';
@@ -17,6 +18,7 @@ import '../../features/home/bloc/home_bloc.dart';
 import '../../features/home/screens/home_screen.dart';
 import '../../features/live_room/bloc/live_room_bloc.dart';
 import '../../features/live_room/screens/live_room_screen.dart';
+import '../../features/live_room/screens/live_room_feed_screen.dart';
 import '../../features/profile/bloc/profile_bloc.dart';
 import '../../features/profile/screens/profile_screen.dart';
 import '../../features/splash/splash_screen.dart';
@@ -100,6 +102,18 @@ class AppRouter {
         ),
       ),
 
+      GoRoute(
+        path: '/feed/:roomId',
+        builder: (_, state) {
+          final roomId = state.pathParameters['roomId']!;
+          final extra  = state.extra as Map<String, dynamic>?;
+          final rooms  = (extra?['rooms'] as List<LiveRoom>?) ?? [];
+          return LiveRoomFeedScreen(
+            initialRoomId:  roomId,
+            preloadedRooms: rooms,
+          );
+        },
+      ),
       GoRoute(
         path: '/live/:roomId',
         builder: (_, state) {
