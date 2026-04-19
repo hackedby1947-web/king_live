@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -49,12 +50,17 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     on<AgoraJoinedEvent>(_onAgoraJoined);
     on<AgoraRemoteUserJoinedEvent>(_onRemoteJoined);
     on<AgoraRemoteUserLeftEvent>(_onRemoteLeft);
+    on<AgoraRemoteVideoMutedEvent>(_onRemoteVideoMuted);
     on<RealtimeEventReceived>(_onRealtime);
     on<SendChatEvent>(_onSendChat);
     on<SendGiftEvent>(_onSendGift);
     on<SeatTapEvent>(_onSeatTap);
     on<SeatRequestApproveEvent>(_onSeatApprove);
     on<GiftAnimationDoneEvent>(_onGiftDone);
+    on<KickFromRoomEvent>(_onKickFromRoom);
+    on<BanFromRoomEvent>(_onBanFromRoom);
+    on<LockSeatEvent>(_onLockSeat);
+    on<DeboardSeatEvent>(_onDeboardSeat);
     on<ToggleMuteEvent>(_onToggleMute);
     on<OpenBeautyPanelEvent>((_,__) {});
     on<RequestCallJoinEvent>(_onRequestCall);
@@ -162,7 +168,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
       _agora.onJoinedChannel = () => add(AgoraJoinedEvent());
       _agora.onUserJoined    = (u) => add(AgoraRemoteUserJoinedEvent(u));
-      _agora.onUserOffline   = (u) => add(AgoraRemoteUserLeftEvent(u));
+      _agora.onUserOffline        = (u) => add(AgoraRemoteUserLeftEvent(u));
+      _agora.onRemoteVideoMuted   = (uid, muted) => add(AgoraRemoteVideoMutedEvent(uid, muted));
       _agora.onUserSpeaking = (uid) {
 
   final seats = List<RoomSeat>.from(state.seats);
@@ -239,9 +246,9 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   }
 
   void _onRemoteJoined(AgoraRemoteUserJoinedEvent e, Emitter<LiveRoomState> emit) {
-    // For video: set remote host uid; for audio: add to list
     if (state.roomType == RoomType.video) {
-      emit(state.copyWith(remoteHostUid: e.uid));
+      // When remote user joins, their camera is on by default
+      emit(state.copyWith(remoteHostUid: e.uid, remoteHostCameraOff: false));
     } else {
       final uids = List<int>.from(state.remoteAudioUids)..add(e.uid);
       emit(state.copyWith(remoteAudioUids: uids));
@@ -258,7 +265,25 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
   // ── Realtime events ───────────────────────────────────────────────────────
 
-  void _onRealtime(RealtimeEventReceived e, Emitter<LiveRoomState> emit) {
+  void _onRemoteVideoMuted(AgoraRemoteVideoMutedEvent e, Emitter<LiveRoomState> emit) {
+    // Check if this uid belongs to the main host
+    if (e.uid == state.remoteHostUid || e.uid == state.hostUid) {
+      emit(state.copyWith(remoteHostCameraOff: e.isMuted));
+      return;
+    }
+
+    // Check if uid belongs to a call participant (co-host)
+    final participants = state.callParticipants.map((p) {
+      if (p.uid == e.uid) return p.copyWith(isCameraOff: e.isMuted);
+      return p;
+    }).toList();
+
+    if (participants != state.callParticipants) {
+      emit(state.copyWith(callParticipants: participants));
+    }
+  }
+
+  Future<void> _onRealtime(RealtimeEventReceived e, Emitter<LiveRoomState> emit) async {
     final ev = e.event;
     switch (ev.type) {
       case 'chat.message':
@@ -352,6 +377,30 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
             seatIndex: ev.data['seat_index'] as int? ?? 0,
           ),
         ));
+
+      case 'seat.lock_changed':
+        final lockIdx      = ev.data['seat_index'] as int? ?? -1;
+        final isLocked     = ev.data['is_locked']  as bool? ?? false;
+        if (lockIdx >= 0 && lockIdx < state.seats.length) {
+          final seats = List<RoomSeat>.from(state.seats);
+          seats[lockIdx] = seats[lockIdx].copyWith(isLocked: isLocked);
+          emit(state.copyWith(seats: seats));
+        }
+
+      case 'seat.deboarded':
+        // I was deboarded — demote to audience
+        final dIdx = ev.data['seat_index'] as int? ?? -1;
+        if (dIdx >= 0) {
+          _agora.setClientRole(false);
+          final seats = List<RoomSeat>.from(state.seats);
+          if (dIdx < seats.length) {
+            seats[dIdx] = RoomSeat.empty(dIdx);
+          }
+          emit(state.copyWith(seats: seats, seatRequestPending: false));
+        }
+
+      case 'agora.demote':
+        await _agora.setClientRole(false);
 
       case 'seat.assigned':
         emit(state.copyWith(seatRequestPending: false));
@@ -569,21 +618,68 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         ));
 
       case 'room.state':
-        final vc = ev.data['viewer_count'] as int?;
-        // Load recent chat history when joining
-        final rawChat = ev.data['recent_chat'] as List?;
-        if (rawChat != null && rawChat.isNotEmpty) {
-          final history = rawChat
-              .whereType<Map<String, dynamic>>()
-              .map(ChatMessage.fromJson)
-              .toList();
-          emit(state.copyWith(
-            chatMessages: history,
-            viewerCount:  vc ?? state.viewerCount,
-          ));
-        } else if (vc != null) {
-          emit(state.copyWith(viewerCount: vc));
+        final vc      = ev.data['viewer_count'] as int?;
+        final rawChat = ev.data['recent_chat']  as List?;
+
+        // Parse seats from Redis hash — keys are seat indices, values are JSON strings
+        final rawSeats = ev.data['seats'] as Map?;
+        List<RoomSeat> updatedSeats = List<RoomSeat>.from(state.seats);
+
+        if (rawSeats != null && rawSeats.isNotEmpty) {
+          for (final entry in rawSeats.entries) {
+            final seatIndex = int.tryParse(entry.key.toString());
+            if (seatIndex == null) continue;
+            if (seatIndex >= updatedSeats.length) continue;
+
+            // Redis stores value as JSON string
+            final raw = entry.value;
+            Map<String, dynamic> seatData;
+            if (raw is String) {
+              try {
+                seatData = Map<String, dynamic>.from(
+                    json.decode(raw) as Map);
+              } catch (_) { continue; }
+            } else if (raw is Map) {
+              seatData = Map<String, dynamic>.from(raw);
+            } else {
+              continue;
+            }
+
+            updatedSeats[seatIndex] = updatedSeats[seatIndex].copyWith(
+              userId:    seatData['user_id']?.toString(),
+              username:  seatData['username'] as String?,
+              avatarUrl: seatData['avatar']   as String?,
+            );
+          }
         }
+
+        final history = (rawChat ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(ChatMessage.fromJson)
+            .toList();
+
+        // Parse active call participants so new joiners see co-broadcasters
+        final rawCallParticipants = ev.data['call_participants'] as List?;
+        List<CallParticipant> callParticipants = state.callParticipants;
+        if (rawCallParticipants != null && rawCallParticipants.isNotEmpty) {
+          callParticipants = rawCallParticipants
+              .whereType<Map<String, dynamic>>()
+              .map((p) => CallParticipant(
+                    uid:       p['agora_uid'] as int? ??
+                               int.tryParse(p['user_id']?.toString() ?? '0') ?? 0,
+                    userId:    p['user_id']?.toString() ?? '',
+                    username:  p['username']  as String? ?? '',
+                    avatarUrl: p['avatar']    as String?,
+                  ))
+              .toList();
+        }
+
+        emit(state.copyWith(
+          viewerCount:      vc ?? state.viewerCount,
+          seats:            updatedSeats,
+          chatMessages:     history.isNotEmpty ? history : state.chatMessages,
+          callParticipants: callParticipants,
+        ));
     }
   }
 
@@ -594,6 +690,22 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     ),
   );
 }
+
+  void _onKickFromRoom(KickFromRoomEvent e, Emitter<LiveRoomState> emit) {
+    _realtime.kickFromRoom(state.roomId, e.userId);
+  }
+
+  void _onBanFromRoom(BanFromRoomEvent e, Emitter<LiveRoomState> emit) {
+    _realtime.banFromRoom(state.roomId, e.userId);
+  }
+
+  void _onLockSeat(LockSeatEvent e, Emitter<LiveRoomState> emit) {
+    _realtime.lockSeat(state.roomId, e.seatIndex, e.lock);
+  }
+
+  void _onDeboardSeat(DeboardSeatEvent e, Emitter<LiveRoomState> emit) {
+    _realtime.deboardSeat(state.roomId, e.seatIndex);
+  }
 
   // ── Chat / Gift ───────────────────────────────────────────────────────────
 

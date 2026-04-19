@@ -11,6 +11,7 @@ class AgoraService {
 
   ValueChanged<int>?    onUserJoined;
   ValueChanged<int>?    onUserOffline;
+  void Function(int uid, bool muted)? onRemoteVideoMuted;
   ValueChanged<int>?    onUserSpeaking;   // NEW
   VoidCallback?         onJoinedChannel;
   ValueChanged<String>? onError;
@@ -74,6 +75,18 @@ class AgoraService {
         onUserOffline: (connection, remoteUid, reason) {
           debugPrint('[Agora] Remote left: $remoteUid');
           onUserOffline?.call(remoteUid);
+        },
+
+        onRemoteVideoStateChanged: (connection, remoteUid, state, reason, elapsed) {
+          // state 0 = stopped, state 1 = starting, state 2 = decoding (playing)
+          // reason 5 = remote muted, reason 6 = remote unmuted
+          if (reason.index == 5) {
+            debugPrint('[Agora] Remote video muted uid=$remoteUid');
+            onRemoteVideoMuted?.call(remoteUid, true);
+          } else if (reason.index == 6) {
+            debugPrint('[Agora] Remote video unmuted uid=$remoteUid');
+            onRemoteVideoMuted?.call(remoteUid, false);
+          }
         },
 
         // 🔥 SPEAKING DETECTION
@@ -307,7 +320,8 @@ class AgoraService {
     _inChannel   = false;
 
     onUserJoined    = null;
-    onUserOffline   = null;
+    onUserOffline        = null;
+    onRemoteVideoMuted   = null;
     onUserSpeaking  = null;
     onJoinedChannel = null;
     onError         = null;

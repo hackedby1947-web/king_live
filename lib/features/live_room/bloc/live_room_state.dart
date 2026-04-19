@@ -62,6 +62,7 @@ class LiveRoomState {
   final bool         isLoading;
   final bool         isMuted;
   final bool         isCameraOff;
+  final bool         remoteHostCameraOff; // true when remote host muted their camera
   final bool         isSpeakerOn;
   final bool         agoraJoined;
   final int?         remoteHostUid;           // remote video uid when viewer
@@ -109,6 +110,7 @@ class LiveRoomState {
     this.isLoading          = false,
     this.isMuted            = false,
     this.isCameraOff        = false,
+    this.remoteHostCameraOff = false,
     this.isSpeakerOn        = true,
     this.agoraJoined        = false,
     this.remoteHostUid,
@@ -155,6 +157,7 @@ class LiveRoomState {
     bool?         isLoading,
     bool?         isMuted,
     bool?         isCameraOff,
+    bool?         remoteHostCameraOff,
     bool?         isSpeakerOn,
     bool?         agoraJoined,
     int?          remoteHostUid,
@@ -208,6 +211,7 @@ class LiveRoomState {
         isLoading:          isLoading          ?? this.isLoading,
         isMuted:            isMuted            ?? this.isMuted,
         isCameraOff:        isCameraOff        ?? this.isCameraOff,
+        remoteHostCameraOff: remoteHostCameraOff ?? this.remoteHostCameraOff,
         isSpeakerOn:        isSpeakerOn        ?? this.isSpeakerOn,
         agoraJoined:        agoraJoined        ?? this.agoraJoined,
         remoteHostUid:      remoteHostUid      ?? this.remoteHostUid,

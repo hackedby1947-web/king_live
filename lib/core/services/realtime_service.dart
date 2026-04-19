@@ -224,6 +224,22 @@ class RealtimeService {
     _send({'type': 'call.kick', 'room_id': roomId, 'user_id': userId});
   }
 
+  void kickFromRoom(String roomId, String userId) {
+    _send({'type': 'mod.kick', 'room_id': roomId, 'user_id': userId});
+  }
+
+  void banFromRoom(String roomId, String userId) {
+    _send({'type': 'mod.room_ban', 'room_id': roomId, 'user_id': userId});
+  }
+
+  void lockSeat(String roomId, int seatIndex, bool lock) {
+    _send({'type': 'seat.lock', 'room_id': roomId, 'seat_index': seatIndex, 'lock': lock});
+  }
+
+  void deboardSeat(String roomId, int seatIndex) {
+    _send({'type': 'seat.deboard', 'room_id': roomId, 'seat_index': seatIndex});
+  }
+
   // ── PK ─────────────────────────────────────────────────────────────────────
 
   void sendPkInvite(String targetRoomId) {

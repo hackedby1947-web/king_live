@@ -258,13 +258,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           )
         else if (state.roomType == RoomType.video)
           VideoLayer(
-            // Use the AgoraService that lives inside the BLoC
-            agora:         ctx.read<LiveRoomBloc>().agora,
-            isHost:        state.isHost,
-            isCameraOff:   state.isCameraOff,
-            agoraJoined:   state.agoraJoined,
-            remoteHostUid: state.remoteHostUid,
-            channelId:     state.channelId,
+            agora:               ctx.read<LiveRoomBloc>().agora,
+            isHost:              state.isHost,
+            isCameraOff:         state.isCameraOff,
+            remoteHostCameraOff: state.remoteHostCameraOff,
+            agoraJoined:         state.agoraJoined,
+            remoteHostUid:       state.remoteHostUid,
+            channelId:           state.channelId,
+            hostAvatarUrl:       state.host?['avatar_url']   as String?,
+            hostDisplayName:     state.host?['display_name'] as String?
+                                 ?? state.host?['username']  as String?,
           )
         else
           _AudioBg(
@@ -368,6 +371,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
               seats:         state.seats,
               currentUserId: state.currentUserId,
               isHost:        state.isHost,
+              host:          state.host,
               onSeatTap: (i) =>
                   ctx.read<LiveRoomBloc>().add(SeatTapEvent(i)),
             ),
@@ -509,7 +513,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                     ),
                   )
                 : null,
-            onBeauty: (state.isHost && state.roomType == RoomType.video)
+            onBeauty: ((state.isHost || state.isMeInCall) && state.roomType == RoomType.video)
                 ? () => _openBeauty(ctx)
                 : null,
             onPk: (state.isHost &&
@@ -802,6 +806,7 @@ class _TopBar extends StatelessWidget {
       builder: (_) => _ViewersSheet(
         currentUserId: state.currentUserId,
         roomId:        state.roomId,
+        isHost:        state.isHost,
       ),
     );
   }
@@ -1340,10 +1345,12 @@ class _CallCtrlBtn extends StatelessWidget {
 class _ViewersSheet extends StatefulWidget {
   final String currentUserId;
   final String roomId;
+  final bool   isHost;
 
   const _ViewersSheet({
     required this.currentUserId,
     required this.roomId,
+    this.isHost = false,
   });
 
   @override
@@ -1521,61 +1528,53 @@ class _ViewersSheetState extends State<_ViewersSheet> {
                           style: const TextStyle(
                               color: Color(0xFF9B59B6), fontSize: 10)),
                         trailing: isMe
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color:        Colors.white10,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Text('You',
-                                    style: TextStyle(
-                                        color: Colors.white54,
-                                        fontSize: 11)),
-                              )
-                            : isLoading
-                                ? const SizedBox(
-                                    width: 60, height: 28,
-                                    child: Center(
-                                      child: SizedBox(
-                                        width: 16, height: 16,
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Color(0xFFFFD700)),
-                                      ),
-                                    ),
+                            ? const Text('You',
+                                style: TextStyle(
+                                    color: Colors.white38, fontSize: 11))
+                            : widget.isHost
+                                ? _HostViewerActions(
+                                    userId:   id,
+                                    username: username,
                                   )
-                                : GestureDetector(
-                                    onTap: () =>
-                                        _toggleFollow(id, isFollowing),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 5),
-                                      decoration: BoxDecoration(
-                                        color: isFollowing
-                                            ? Colors.white10
-                                            : const Color(0xFF6C3483),
-                                        borderRadius:
-                                            BorderRadius.circular(14),
-                                        border: isFollowing
-                                            ? Border.all(
-                                                color: Colors.white24)
-                                            : null,
-                                      ),
-                                      child: Text(
-                                        isFollowing
-                                            ? 'Following'
-                                            : 'Follow',
-                                        style: TextStyle(
-                                          color: isFollowing
-                                              ? Colors.white54
-                                              : Colors.white,
-                                          fontSize:   11,
-                                          fontWeight: FontWeight.bold,
+                                : isLoading
+                                    ? const SizedBox(
+                                        width: 60, height: 28,
+                                        child: Center(child: SizedBox(
+                                          width: 16, height: 16,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Color(0xFFFFD700)),
+                                        )),
+                                      )
+                                    : GestureDetector(
+                                        onTap: () =>
+                                            _toggleFollow(id, isFollowing),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 12, vertical: 5),
+                                          decoration: BoxDecoration(
+                                            color: isFollowing
+                                                ? Colors.white10
+                                                : const Color(0xFF6C3483),
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            border: isFollowing
+                                                ? Border.all(
+                                                    color: Colors.white24)
+                                                : null,
+                                          ),
+                                          child: Text(
+                                            isFollowing ? 'Following' : 'Follow',
+                                            style: TextStyle(
+                                              color: isFollowing
+                                                  ? Colors.white54
+                                                  : Colors.white,
+                                              fontSize:   11,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ),
                       );
                     },
                   ),
@@ -1700,4 +1699,81 @@ class _MusicMiniBar extends StatelessWidget {
           ],
         ),
       );
+}
+
+// ── Host viewer actions ───────────────────────────────────────────────────────
+
+class _HostViewerActions extends StatelessWidget {
+  final String userId;
+  final String username;
+  const _HostViewerActions({required this.userId, required this.username});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => _show(context),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color:        Colors.white10,
+          borderRadius: BorderRadius.circular(14),
+          border:       Border.all(color: Colors.white12),
+        ),
+        child: const Icon(Icons.more_horiz, color: Colors.white54, size: 16),
+      ),
+    );
+  }
+
+  void _show(BuildContext context) {
+    final bloc = context.read<LiveRoomBloc>();
+    showModalBottomSheet(
+      context:         context,
+      backgroundColor: const Color(0xFF1A0A2E),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40, height: 4,
+              margin: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2)),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(username,
+                  style: const TextStyle(
+                      color: Colors.white54, fontSize: 12)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.close,
+                  color: Color(0xFFE74C3C), size: 22),
+              title:   const Text('Kick from room',
+                  style: TextStyle(
+                      color: Color(0xFFE74C3C), fontSize: 14)),
+              onTap: () {
+                Navigator.pop(context);
+                bloc.add(KickFromRoomEvent(userId));
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.block,
+                  color: Colors.red.shade900, size: 22),
+              title:   Text('Ban from room',
+                  style: TextStyle(
+                      color: Colors.red.shade900, fontSize: 14)),
+              onTap: () {
+                Navigator.pop(context);
+                bloc.add(BanFromRoomEvent(userId));
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
 }

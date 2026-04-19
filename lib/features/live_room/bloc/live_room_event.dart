@@ -27,6 +27,12 @@ class AgoraRemoteUserLeftEvent extends LiveRoomEvent {
   AgoraRemoteUserLeftEvent(this.uid);
 }
 
+class AgoraRemoteVideoMutedEvent extends LiveRoomEvent {
+  final int  uid;
+  final bool isMuted;
+  AgoraRemoteVideoMutedEvent(this.uid, this.isMuted);
+}
+
 class RealtimeEventReceived extends LiveRoomEvent {
   final RealtimeEvent event;
   RealtimeEventReceived(this.event);
@@ -68,6 +74,27 @@ class SeatRequestApproveEvent extends LiveRoomEvent {
 }
 
 class GiftAnimationDoneEvent extends LiveRoomEvent {}
+
+class KickFromRoomEvent extends LiveRoomEvent {
+  final String userId;
+  KickFromRoomEvent(this.userId);
+}
+
+class BanFromRoomEvent extends LiveRoomEvent {
+  final String userId;
+  BanFromRoomEvent(this.userId);
+}
+
+class LockSeatEvent extends LiveRoomEvent {
+  final int  seatIndex;
+  final bool lock;
+  LockSeatEvent(this.seatIndex, this.lock);
+}
+
+class DeboardSeatEvent extends LiveRoomEvent {
+  final int seatIndex;
+  DeboardSeatEvent(this.seatIndex);
+}
 
 class ToggleMuteEvent      extends LiveRoomEvent {}
 class ToggleCameraEvent    extends LiveRoomEvent {}

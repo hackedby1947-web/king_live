@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -86,13 +88,47 @@ class _ParticipantTile extends StatelessWidget {
                     username: participant.username,
                     avatarUrl: participant.avatarUrl),
 
-              // Camera off overlay
+              // Camera off — blur last frame + show avatar
               if (participant.isCameraOff)
-                Container(
-                  color: Colors.black54,
-                  child: const Center(
-                    child: Icon(Icons.videocam_off,
-                        color: Colors.white38, size: 20),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(9),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                        child: Container(
+                            color: Colors.black.withOpacity(0.6)),
+                      ),
+                      Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircleAvatar(
+                              radius: 22,
+                              backgroundImage: participant.avatarUrl != null
+                                  ? CachedNetworkImageProvider(
+                                      participant.avatarUrl!)
+                                  : null,
+                              backgroundColor: const Color(0xFF6C3483),
+                              child: participant.avatarUrl == null
+                                  ? Text(
+                                      participant.username.isNotEmpty
+                                          ? participant.username[0]
+                                              .toUpperCase()
+                                          : '?',
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 16))
+                                  : null,
+                            ),
+                            const SizedBox(height: 4),
+                            const Icon(Icons.videocam_off,
+                                color: Colors.white54, size: 14),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
 
