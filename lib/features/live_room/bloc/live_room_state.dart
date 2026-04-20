@@ -19,7 +19,6 @@ class CallParticipant {
     this.avatarUrl,
     this.isMuted      = false,
     this.isCameraOff  = false,
-    //this.pkBlocked = false,
   });
 
   CallParticipant copyWith({bool? isMuted, bool? isCameraOff}) =>
@@ -30,7 +29,6 @@ class CallParticipant {
         avatarUrl:   avatarUrl,
         isMuted:     isMuted     ?? this.isMuted,
         isCameraOff: isCameraOff ?? this.isCameraOff,
-       //pkBlocked: pkBlocked,
       );
 }
 
@@ -62,48 +60,48 @@ class LiveRoomState {
   final bool         isLoading;
   final bool         isMuted;
   final bool         isCameraOff;
-  final bool         remoteHostCameraOff; // true when remote host muted their camera
+  final bool         remoteHostCameraOff;
   final bool         isSpeakerOn;
   final bool         agoraJoined;
-  final int?         remoteHostUid;           // remote video uid when viewer
-  final List<int>    remoteAudioUids;         // all audio seat participants
+  final int?         remoteHostUid;
+  final List<int>    remoteAudioUids;
   final List<ChatMessage>   chatMessages;
   final List<RoomSeat>      seats;
   final List<Gift>          availableGifts;
   final GiftAnimation?      activeGift;
   final PkSession?          pkSession;
-  final SeatRequest?        pendingSeatRequest; // incoming seat request for host
+  final SeatRequest?        pendingSeatRequest;
   final Map<String, dynamic>? host;
   final int          viewerCount;
-  final List<Map<String, dynamic>> activeViewers; // live viewer list
+  final List<Map<String, dynamic>> activeViewers;
   final String?      channelId;
   final String?      agoraToken;
   final int?         hostUid;
   final bool         isBanned;
   final BanInfo?     banInfo;
   final int          userCoinBalance;
+  final int          hostDiamondBalance;
   final String       currentUserId;
   final String       currentUsername;
   final String?      currentUserAvatar;
   final bool         beautyEnabled;
   final bool         callRequestPending;
-  final String?      pkChannelId;  // shared Agora channel during PK
-  final int?         pkOpponentUid; // opponent's Agora UID in PK channel // true while waiting for host response
-  final String?      callFeedback;       // 'rejected' | 'full' | null
-  final String?      giftError;          // error message from server
+  final String?      pkChannelId;
+  final int?         pkOpponentUid;
+  final String?      callFeedback;
+  final String?      giftError;
   final bool         isFollowingHost;
-  // Incoming PK invite shown as floating overlay
   final Map<String, dynamic>? pendingPkInvite;
-  // ── Video call co-broadcasters ────────────────────────────────────────────
-  final List<CallParticipant> callParticipants; // max 3
-  final bool                  isMeInCall;       // current viewer is in call
-  final bool                  seatRequestPending; // viewer waiting for host response
-  final String?                currentBgUrl;       // audio party background
-  final String?                currentMusicTrack;  // currently mixing track name
+  final List<CallParticipant> callParticipants;
+  final bool                  isMeInCall;
+  final bool                  seatRequestPending;
+  final String?                currentBgUrl;
+  final String?                currentMusicTrack;
   final bool                   isMusicPlaying;
-  final CallRequest?          pendingCallRequest; // for host dialog
+  final CallRequest?          pendingCallRequest;
   final bool pkBlocked;
-  final int hostDiamondBalance;
+  final int  diamondReward;
+  final bool streamEnded; // set when host ends stream with reward
 
   const LiveRoomState({
     this.roomId             = '',
@@ -132,6 +130,7 @@ class LiveRoomState {
     this.isBanned           = false,
     this.banInfo,
     this.userCoinBalance    = 0,
+    this.hostDiamondBalance = 0,
     this.currentUserId      = '',
     this.currentUsername    = '',
     this.currentUserAvatar,
@@ -150,8 +149,9 @@ class LiveRoomState {
     this.currentMusicTrack,
     this.isMusicPlaying = false,
     this.pendingCallRequest,
-    this.hostDiamondBalance = 0,
     this.pkBlocked = false,
+    this.diamondReward = 0,
+    this.streamEnded = false,
   });
 
   LiveRoomState copyWith({
@@ -209,10 +209,14 @@ class LiveRoomState {
     CallRequest?           pendingCallRequest,
     bool                   clearCallRequest = false,
     bool?                  pkBlocked,
+    int?                   diamondReward,
+    bool?                  streamEnded,
   }) =>
       LiveRoomState(
         roomId:             roomId             ?? this.roomId,
         pkBlocked:          pkBlocked          ?? this.pkBlocked,
+        diamondReward:      diamondReward      ?? this.diamondReward,
+        streamEnded:        streamEnded        ?? this.streamEnded,
         isHost:             isHost             ?? this.isHost,
         roomType:           roomType           ?? this.roomType,
         isLoading:          isLoading          ?? this.isLoading,

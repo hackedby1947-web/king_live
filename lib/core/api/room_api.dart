@@ -82,6 +82,11 @@ class RoomApi {
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
+  Future<int> getViewerCount(String roomId) async {
+    final res = await _client.get('/rooms/$roomId/viewer-count');
+    return (res as Map<String, dynamic>)['viewer_count'] as int? ?? 0;
+  }
+
   Future<void> heartbeat(String roomId) async {
     await _client.post('/rooms/$roomId/heartbeat');
   }

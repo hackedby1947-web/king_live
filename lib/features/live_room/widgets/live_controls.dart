@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-class LiveControls extends StatelessWidget {
+class LiveControls extends StatefulWidget {
   final bool          isHost;
   final bool          isMuted;
   final bool          isCameraOff;
@@ -14,14 +14,15 @@ class LiveControls extends StatelessWidget {
   final VoidCallback  onToggleMute;
   final VoidCallback  onToggleCamera;
   final VoidCallback  onSwitchCamera;
-  final VoidCallback? onBeauty;       // null if not host or not video
+  final VoidCallback? onBeauty;
   final VoidCallback? onEnd;
-  final VoidCallback? onPk;            // host: start PK search
-  final VoidCallback? onFollow;        // viewer: follow/unfollow host
+  final VoidCallback? onPk;
+  final VoidCallback? onFollow;
   final bool          isFollowingHost;
-  final VoidCallback? onJoinCall;     // viewer: request to join call
-  final VoidCallback? onLeaveCall;    // viewer in call: leave
-  final bool          joinCallPending; // true while waiting for host response
+  final VoidCallback? onJoinCall;
+  final VoidCallback? onLeaveCall;
+  final bool          joinCallPending;
+  final VoidCallback? onGames;
 
   const LiveControls({
     super.key,
@@ -46,7 +47,43 @@ class LiveControls extends StatelessWidget {
     this.onJoinCall,
     this.onLeaveCall,
     this.joinCallPending = false,
+    this.onGames,
   });
+
+  @override
+  State<LiveControls> createState() => _LiveControlsState();
+}
+
+class _LiveControlsState extends State<LiveControls>
+    with SingleTickerProviderStateMixin {
+  bool _expanded = false;
+  late AnimationController _animCtrl;
+  late Animation<double>   _fadeAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _animCtrl = AnimationController(
+      vsync:    this,
+      duration: const Duration(milliseconds: 200),
+    );
+    _fadeAnim = CurvedAnimation(parent: _animCtrl, curve: Curves.easeOut);
+  }
+
+  @override
+  void dispose() {
+    _animCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    setState(() => _expanded = !_expanded);
+    if (_expanded) {
+      _animCtrl.forward();
+    } else {
+      _animCtrl.reverse();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,147 +99,235 @@ class LiveControls extends StatelessWidget {
           colors: [Colors.black.withOpacity(0.75), Colors.transparent],
         ),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          // ── Left: chat + gift + share ─────────────────────────────────
-          _Btn(icon: Icons.chat_bubble_outline, label: 'Chat', onTap: onChat),
-          const SizedBox(width: 10),
-          if (!isHost || onGift != null) ...[
-            _Btn(
-              icon:  Icons.card_giftcard,
-              label: 'Gift',
-              onTap: onGift ?? () {},
-              color: onGift != null
-                  ? const Color(0xFFFFD700)
-                  : Colors.white24,
-            ),
-            const SizedBox(width: 10),
-          ],
-          _Btn(icon: Icons.share_outlined, label: 'Share', onTap: onShare),
-          const SizedBox(width: 10),
-          // Follow button — only for viewers
-          if (!isHost && onFollow != null)
-            _Btn(
-              icon:   isFollowingHost ? Icons.favorite : Icons.favorite_border,
-              label:  isFollowingHost ? 'Following' : 'Follow',
-              onTap:  onFollow!,
-              color:  isFollowingHost ? const Color(0xFFE74C3C) : null,
+          // Expanded tray above main row
+          if (_expanded)
+            FadeTransition(
+              opacity: _fadeAnim,
+              child: _ExpandedTray(
+                ctrl:    widget,
+                onClose: _toggle,
+              ),
             ),
 
-          const Spacer(),
+          const SizedBox(height: 8),
 
-          // ── Right: controls ───────────────────────────────────────────
-          // PK battle (host only — video and audio rooms)
-          if (isHost && onPk != null) ...[
-            _Btn(
-              icon:  Icons.sports_kabaddi,
-              label: 'PK',
-              onTap: onPk!,
-              color: const Color(0xFFE74C3C),
-            ),
-            const SizedBox(width: 10),
-          ],
+          // Main bottom row — always visible
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              // Mute — always visible
+              _Btn(
+                icon:   widget.isMuted ? Icons.mic_off : Icons.mic_none,
+                label:  widget.isMuted ? 'Unmute' : 'Mute',
+                onTap:  widget.onToggleMute,
+                color:  widget.isMuted ? const Color(0xFFE74C3C) : null,
+                filled: widget.isMuted,
+              ),
+              const SizedBox(width: 10),
 
-          // Beauty (host + video only)
-          // Music button — host only
-          if (isHost && onMusic != null) ...[
-            _Btn(
-              icon:  Icons.music_note,
-              label: 'Music',
-              onTap: onMusic!,
-              color: const Color(0xFF9B59B6),
-            ),
-            const SizedBox(width: 10),
-          ],
-          if (isHost && onBackground != null) ...[
-            _Btn(
-              icon:  Icons.wallpaper,
-              label: 'BG',
-              onTap: onBackground!,
-              color: const Color(0xFF3498DB),
-            ),
-            const SizedBox(width: 10),
-          ],
-          if (isHost && isVideoRoom && onBeauty != null) ...[
-            _Btn(
-              icon:   Icons.auto_fix_high,
-              label:  'Beauty',
-              onTap:  onBeauty!,
-              color:  beautyEnabled ? const Color(0xFFFF6EC7) : null,
-              filled: beautyEnabled,
-            ),
-            const SizedBox(width: 10),
-          ],
+              // Chat — always visible
+              _Btn(
+                icon:  Icons.chat_bubble_outline,
+                label: 'Chat',
+                onTap: widget.onChat,
+              ),
+              const SizedBox(width: 10),
 
-          // Mute
-          _Btn(
-            icon:   isMuted ? Icons.mic_off : Icons.mic_none,
-            label:  isMuted ? 'Unmute' : 'Mute',
-            onTap:  onToggleMute,
-            color:  isMuted ? const Color(0xFFE74C3C) : null,
-            filled: isMuted,
+              // Gift — always visible for viewers
+              if (widget.onGift != null) ...[
+                _Btn(
+                  icon:  Icons.card_giftcard,
+                  label: 'Gift',
+                  onTap: widget.onGift!,
+                  color: const Color(0xFFFFD700),
+                ),
+                const SizedBox(width: 10),
+              ],
+
+              // Games — always visible
+              _Btn(
+                icon:  Icons.games_outlined,
+                label: 'Games',
+                onTap: widget.onGames ?? () {},
+                color: const Color(0xFF9B59B6),
+              ),
+
+              const Spacer(),
+
+              // End (host) — always visible
+              if (widget.isHost && widget.onEnd != null) ...[
+                _Btn(
+                  icon:   Icons.stop_circle_outlined,
+                  label:  'End',
+                  onTap:  widget.onEnd!,
+                  color:  const Color(0xFFE74C3C),
+                  filled: true,
+                ),
+                const SizedBox(width: 10),
+              ],
+
+              // Leave call (viewer in call) — always visible
+              if (!widget.isHost && widget.onLeaveCall != null) ...[
+                _Btn(
+                  icon:   Icons.call_end,
+                  label:  'Leave',
+                  onTap:  widget.onLeaveCall!,
+                  color:  const Color(0xFFE74C3C),
+                  filled: true,
+                ),
+                const SizedBox(width: 10),
+              ],
+
+              // More / Less toggle
+              _Btn(
+                icon:   _expanded ? Icons.close : Icons.add,
+                label:  _expanded ? 'Less' : 'More',
+                onTap:  _toggle,
+                color:  _expanded ? Colors.white54 : const Color(0xFF6C3483),
+                filled: _expanded,
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-
-          // Camera (video host)
-          if (isVideoRoom && isHost) ...[
-            _Btn(
-              icon:   isCameraOff ? Icons.videocam_off : Icons.videocam_outlined,
-              label:  'Camera',
-              onTap:  onToggleCamera,
-              color:  isCameraOff ? const Color(0xFFE74C3C) : null,
-              filled: isCameraOff,
-            ),
-            const SizedBox(width: 10),
-            _Btn(
-              icon:  Icons.flip_camera_android_outlined,
-              label: 'Flip',
-              onTap: onSwitchCamera,
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // Join call (viewer only, video room)
-          if (!isHost && (onJoinCall != null || joinCallPending)) ...[
-            _Btn(
-              icon:  joinCallPending ? Icons.hourglass_top : Icons.video_call,
-              label: joinCallPending ? 'Pending…' : 'Join Call',
-              onTap: joinCallPending ? () {} : (onJoinCall ?? () {}),
-              color: joinCallPending
-                  ? const Color(0xFFFFD700)
-                  : const Color(0xFF27AE60),
-              filled: joinCallPending,
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // Leave call (viewer in call)
-          if (!isHost && onLeaveCall != null) ...[
-            _Btn(
-              icon:   Icons.call_end,
-              label:  'End Call',
-              onTap:  onLeaveCall!,
-              color:  const Color(0xFFE74C3C),
-              filled: true,
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // End (host only)
-          if (isHost && onEnd != null)
-            _Btn(
-              icon:   Icons.stop_circle_outlined,
-              label:  'End',
-              onTap:  onEnd!,
-              color:  const Color(0xFFE74C3C),
-              filled: true,
-            ),
         ],
       ),
     );
   }
 }
+
+// ── Expanded tray ─────────────────────────────────────────────────────────────
+
+class _ExpandedTray extends StatelessWidget {
+  final LiveControls ctrl;
+  final VoidCallback onClose;
+
+  const _ExpandedTray({required this.ctrl, required this.onClose});
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <Widget>[];
+
+    void add(Widget w) {
+      items.add(w);
+      items.add(const SizedBox(width: 10));
+    }
+
+    // Share
+    add(_Btn(
+      icon:  Icons.share_outlined,
+      label: 'Share',
+      onTap: () { onClose(); ctrl.onShare(); },
+    ));
+
+    // Follow (viewer)
+    if (!ctrl.isHost && ctrl.onFollow != null) {
+      add(_Btn(
+        icon:  ctrl.isFollowingHost ? Icons.favorite : Icons.favorite_border,
+        label: ctrl.isFollowingHost ? 'Following' : 'Follow',
+        onTap: () { onClose(); ctrl.onFollow!(); },
+        color: ctrl.isFollowingHost ? const Color(0xFFE74C3C) : null,
+      ));
+    }
+
+    // Join Call (viewer)
+    if (!ctrl.isHost && (ctrl.onJoinCall != null || ctrl.joinCallPending)) {
+      add(_Btn(
+        icon:   ctrl.joinCallPending ? Icons.hourglass_top : Icons.video_call,
+        label:  ctrl.joinCallPending ? 'Pending…' : 'Join Call',
+        onTap:  ctrl.joinCallPending
+            ? () {}
+            : () { onClose(); ctrl.onJoinCall?.call(); },
+        color:  ctrl.joinCallPending
+            ? const Color(0xFFFFD700)
+            : const Color(0xFF27AE60),
+        filled: ctrl.joinCallPending,
+      ));
+    }
+
+    if (ctrl.isHost) {
+      // PK
+      if (ctrl.onPk != null) {
+        add(_Btn(
+          icon:  Icons.sports_kabaddi,
+          label: 'PK',
+          onTap: () { onClose(); ctrl.onPk!(); },
+          color: const Color(0xFFE74C3C),
+        ));
+      }
+
+      // Music
+      if (ctrl.onMusic != null) {
+        add(_Btn(
+          icon:  Icons.music_note,
+          label: 'Music',
+          onTap: () { onClose(); ctrl.onMusic!(); },
+          color: const Color(0xFF9B59B6),
+        ));
+      }
+
+      // Background
+      if (ctrl.onBackground != null) {
+        add(_Btn(
+          icon:  Icons.wallpaper,
+          label: 'BG',
+          onTap: () { onClose(); ctrl.onBackground!(); },
+          color: const Color(0xFF3498DB),
+        ));
+      }
+
+      // Beauty
+      if (ctrl.isVideoRoom && ctrl.onBeauty != null) {
+        add(_Btn(
+          icon:   Icons.auto_fix_high,
+          label:  'Beauty',
+          onTap:  () { onClose(); ctrl.onBeauty!(); },
+          color:  ctrl.beautyEnabled ? const Color(0xFFFF6EC7) : null,
+          filled: ctrl.beautyEnabled,
+        ));
+      }
+
+      // Camera + Flip (video host)
+      if (ctrl.isVideoRoom) {
+        add(_Btn(
+          icon:   ctrl.isCameraOff ? Icons.videocam_off : Icons.videocam_outlined,
+          label:  'Camera',
+          onTap:  () { onClose(); ctrl.onToggleCamera(); },
+          color:  ctrl.isCameraOff ? const Color(0xFFE74C3C) : null,
+          filled: ctrl.isCameraOff,
+        ));
+        add(_Btn(
+          icon:  Icons.flip_camera_android_outlined,
+          label: 'Flip',
+          onTap: () { onClose(); ctrl.onSwitchCamera(); },
+        ));
+      }
+    }
+
+    // Remove trailing spacer
+    if (items.isNotEmpty && items.last is SizedBox) items.removeLast();
+
+    return Container(
+      margin:  const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color:        Colors.black.withOpacity(0.6),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize:     MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: items,
+        ),
+      ),
+    );
+  }
+}
+
+// ── Button ────────────────────────────────────────────────────────────────────
 
 class _Btn extends StatelessWidget {
   final IconData     icon;

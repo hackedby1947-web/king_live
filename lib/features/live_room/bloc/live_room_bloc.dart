@@ -33,7 +33,9 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   RealtimeService get realtime => _realtime;
 
   StreamSubscription<RealtimeEvent>? _eventSub;
+  Map<String, dynamic>?               _pendingSeatData; // from room.state before seats initialized
   Timer? _heartbeatTimer;
+  Timer? _viewerCountTimer;
 
   LiveRoomBloc({
     required RealtimeService realtime,
@@ -129,6 +131,14 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       });
     }
 
+    // Poll viewer count every 10s for everyone — most reliable source
+    _viewerCountTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
+      try {
+        final count = await _roomApi.getViewerCount(e.roomId);
+        if (!isClosed) emit(state.copyWith(viewerCount: count));
+      } catch (_) {}
+    });
+
     try {
       final roomData = await _roomApi.getRoom(e.roomId);
       final gifts    = await _giftApi.getGifts();
@@ -145,6 +155,12 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       final uid     = int.tryParse(roomData['current_user_id'].toString()) ?? 0;
       final hostUid = (roomJson['host'] as Map<String, dynamic>?)?['id'] as int?;
 
+      // Apply any pending seat data from room.state that arrived before getRoom
+      final initialSeats = _pendingSeatData != null
+          ? _applySeatsData(seats, _pendingSeatData!)
+          : seats;
+      _pendingSeatData = null;
+
       emit(state.copyWith(
         isLoading:       false,
         roomType:        type,
@@ -153,7 +169,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         agoraToken:      token,
         hostUid:         hostUid,
         availableGifts:  gifts,
-        seats:           seats,
+        seats:           initialSeats,
         currentUserId:       roomData['current_user_id'].toString(),
         isFollowingHost:     roomData['is_following'] as bool? ?? false,
         currentBgUrl:        roomData['current_bg_url'] as String?,
@@ -239,6 +255,20 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   Future<void> _onLeave(LeaveRoomEvent e, Emitter<LiveRoomState> emit) async {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _viewerCountTimer?.cancel();
+    _viewerCountTimer = null;
+
+    // If host, call end API to save live stats + trigger diamond reward
+    if (state.isHost) {
+      try {
+        final result = await _roomApi.endRoom(e.roomId);
+        final reward = result['diamond_reward'] as int? ?? 0;
+        if (reward > 0) {
+          emit(state.copyWith(diamondReward: reward));
+        }
+      } catch (_) {}
+    }
+
     _realtime.leaveRoom(e.roomId);
     _eventSub?.cancel();
     await _agora.dispose();
@@ -294,15 +324,6 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       case 'chat.message':
         final incoming = ChatMessage.fromJson(ev.data);
         final existing = List<ChatMessage>.from(state.chatMessages);
-
-        // Remove matching local echo (same userId + text, within 5s)
-        // so the server version replaces it with proper server id/ts
-        existing.removeWhere((m) =>
-            m.id.startsWith('local_') &&
-            m.userId  == incoming.userId &&
-            m.text    == incoming.text &&
-            DateTime.now().difference(m.createdAt).inSeconds < 5);
-
         existing.add(incoming);
         if (existing.length > 200) existing.removeAt(0);
         emit(state.copyWith(chatMessages: existing));
@@ -405,6 +426,16 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
             seatIndex: ev.data['seat_index'] as int? ?? 0,
           ),
         ));
+
+      case 'seat.error':
+        // Seat request blocked — show snackbar via giftError field (reuse)
+        emit(state.copyWith(
+          giftError: ev.data['message'] as String? ?? 'Cannot request seat.',
+        ));
+        Future.delayed(const Duration(seconds: 3), () {
+          if (!isClosed) add(RealtimeEventReceived(
+              RealtimeEvent(type: '_clear_gift_error', data: {})));
+        });
 
       case 'seat.lock_changed':
         final lockIdx      = ev.data['seat_index'] as int? ?? -1;
@@ -639,9 +670,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
             currentBgUrl: ev.data['bg_url'] as String?));
 
       case 'room.ended':
-        // Host ended the stream — force all viewers out
-        emit(state.copyWith(isBanned: true,
-            banInfo: const BanInfo(reason: 'Stream has ended.')));
+        // Host ended the stream — show stream ended dialog
+        emit(state.copyWith(streamEnded: true));
 
       case 'mod.kicked':
       case 'banned':
@@ -658,33 +688,12 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         final rawSeats = ev.data['seats'] as Map?;
         List<RoomSeat> updatedSeats = List<RoomSeat>.from(state.seats);
 
-        if (rawSeats != null && rawSeats.isNotEmpty) {
-          for (final entry in rawSeats.entries) {
-            final seatIndex = int.tryParse(entry.key.toString());
-            if (seatIndex == null) continue;
-            if (seatIndex >= updatedSeats.length) continue;
-
-            // Redis stores value as JSON string
-            final raw = entry.value;
-            Map<String, dynamic> seatData;
-            if (raw is String) {
-              try {
-                seatData = Map<String, dynamic>.from(
-                    json.decode(raw) as Map);
-              } catch (_) { continue; }
-            } else if (raw is Map) {
-              seatData = Map<String, dynamic>.from(raw);
-            } else {
-              continue;
-            }
-
-            updatedSeats[seatIndex] = updatedSeats[seatIndex].copyWith(
-              userId:    seatData['user_id']?.toString(),
-              username:  seatData['username'] as String?,
-              avatarUrl: seatData['avatar']   as String?,
-              isLocked:  seatData['is_locked'] as bool? ?? false,
-            );
-          }
+        // If seats not yet initialized (still empty), cache for later
+        if (rawSeats != null && rawSeats.isNotEmpty && updatedSeats.isEmpty) {
+          _pendingSeatData = Map<String, dynamic>.from(rawSeats as Map<String, dynamic>);
+        } else if (rawSeats != null && rawSeats.isNotEmpty) {
+          updatedSeats = _applySeatsData(updatedSeats, rawSeats);
+          _pendingSeatData = null;
         }
 
         final history = (rawChat ?? [])
@@ -725,6 +734,34 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     ),
   );
 }
+
+  List<RoomSeat> _applySeatsData(List<RoomSeat> seats, Map rawSeats) {
+    final updated = List<RoomSeat>.from(seats);
+    for (final entry in rawSeats.entries) {
+      final seatIndex = int.tryParse(entry.key.toString());
+      if (seatIndex == null || seatIndex >= updated.length) continue;
+
+      final raw = entry.value;
+      Map<String, dynamic> seatData;
+      if (raw is String) {
+        try {
+          seatData = Map<String, dynamic>.from(json.decode(raw) as Map);
+        } catch (_) { continue; }
+      } else if (raw is Map) {
+        seatData = Map<String, dynamic>.from(raw);
+      } else {
+        continue;
+      }
+
+      updated[seatIndex] = updated[seatIndex].copyWith(
+        userId:    seatData['user_id']?.toString(),
+        username:  seatData['username'] as String?,
+        avatarUrl: seatData['avatar']   as String?,
+        isLocked:  seatData['is_locked'] as bool? ?? false,
+      );
+    }
+    return updated;
+  }
 
   void _onKickFromRoom(KickFromRoomEvent e, Emitter<LiveRoomState> emit) {
     _realtime.kickFromRoom(state.roomId, e.userId);

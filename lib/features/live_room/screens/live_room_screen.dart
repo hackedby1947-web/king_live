@@ -13,6 +13,7 @@ import '../../../core/api/room_api.dart';
 import '../bloc/live_room_bloc.dart';
 import '../../../core/services/agora_service.dart';
 import '../widgets/audio_seat_board.dart';
+import '../widgets/games_sheet.dart';
 import '../../profile/widgets/short_profile_sheet.dart';
 import '../widgets/chat_overlay.dart';
 import '../widgets/gift_animation_layer.dart';
@@ -103,6 +104,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           p.callRequestPending  != c.callRequestPending ||
           p.callFeedback        != c.callFeedback ||
           p.giftError           != c.giftError ||
+          p.diamondReward       != c.diamondReward ||
+          p.streamEnded         != c.streamEnded ||
           p.pendingPkInvite     != c.pendingPkInvite ||
           p.pkBlocked           != c.pkBlocked,
       listener: (ctx, state) {
@@ -161,12 +164,135 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
               ),
             );
           } else {
-            // Kicked — just leave
-            context.go('/home');
+            // Banned — show message then go home
+            showDialog(
+              context: ctx,
+              barrierDismissible: false,
+              builder: (_) => AlertDialog(
+                backgroundColor: const Color(0xFF1A0A2E),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: Color(0xFFE74C3C))),
+                title: const Row(children: [
+                  Icon(Icons.block, color: Color(0xFFE74C3C), size: 20),
+                  SizedBox(width: 8),
+                  Text('Banned', style: TextStyle(color: Colors.white)),
+                ]),
+                content: Text(
+                  state.banInfo?.reason.isNotEmpty == true
+                      ? state.banInfo!.reason
+                      : 'You have been banned from this room.',
+                  style: const TextStyle(color: Colors.white60),
+                ),
+                actions: [
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE74C3C)),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      context.go('/home');
+                    },
+                    child: const Text('Go Back'),
+                  ),
+                ],
+              ),
+            );
           }
         }
 
         // Call rejected / full feedback for viewer
+        // Stream ended — show dialog and go home
+        if (state.streamEnded && !state.isHost) {
+          showDialog(
+            context: ctx,
+            barrierDismissible: false,
+            builder: (_) => AlertDialog(
+              backgroundColor: const Color(0xFF1A0A2E),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFF6C3483))),
+              title: const Row(children: [
+                Text('📺 ', style: TextStyle(fontSize: 20)),
+                Text('Stream Ended',
+                    style: TextStyle(color: Colors.white)),
+              ]),
+              content: const Text(
+                'The host has ended the stream.',
+                style: TextStyle(color: Colors.white60),
+              ),
+              actions: [
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      context.go('/home');
+                    },
+                    child: const Text('Go Back'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        // Diamond reward for 40+ min stream
+        if (state.diamondReward > 0) {
+          showDialog(
+            context: ctx,
+            builder: (_) => AlertDialog(
+              backgroundColor: const Color(0xFF1A0A2E),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: const BorderSide(color: Color(0xFF6C3483))),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('🎉', style: TextStyle(fontSize: 48)),
+                  const SizedBox(height: 12),
+                  const Text('Stream Reward!',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text(
+                    'You streamed 40+ minutes and earned',
+                    style: const TextStyle(color: Colors.white60, fontSize: 13),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text('💎 ', style: TextStyle(fontSize: 24)),
+                      Text(
+                        '+${state.diamondReward}',
+                        style: const TextStyle(
+                            color: Color(0xFF3498DB),
+                            fontSize: 32,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text('diamonds',
+                      style: TextStyle(color: Colors.white38, fontSize: 12)),
+                ],
+              ),
+              actions: [
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Awesome! 🙌'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
         // Gift insufficient balance error
         if (state.giftError != null) {
           ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
@@ -561,6 +687,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             onLeaveCall: state.isMeInCall
                 ? () => ctx.read<LiveRoomBloc>().add(LeaveCallEvent())
                 : null,
+            onGames: () => GamesSheet.show(
+                ctx,
+                userId: state.currentUserId,
+                roomId: state.roomId,
+              ),
             onEnd: state.isHost ? () => _endStream(ctx) : null,
           ),
         ),
@@ -828,10 +959,14 @@ class _TopBar extends StatelessWidget {
       context:            context,
       isScrollControlled: true,
       backgroundColor:    Colors.transparent,
-      builder: (_) => _ViewersSheet(
-        currentUserId: state.currentUserId,
-        roomId:        state.roomId,
-        isHost:        state.isHost,
+      useSafeArea:        true,
+      builder: (_) => BlocProvider.value(
+        value: context.read<LiveRoomBloc>(),
+        child: _ViewersSheet(
+          currentUserId: state.currentUserId,
+          roomId:        state.roomId,
+          isHost:        state.isHost,
+        ),
       ),
     );
   }

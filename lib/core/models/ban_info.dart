@@ -5,7 +5,7 @@ class BanInfo {
   const BanInfo({required this.reason, this.expiresAt});
 
   factory BanInfo.fromJson(Map<String, dynamic> j) => BanInfo(
-        reason:    j['reason'] as String? ?? 'Suspended',
+        reason:    j['message'] as String? ?? j['reason'] as String? ?? 'You have been banned from this room.',
         expiresAt: j['expires_at'] as String?,
       );
 }

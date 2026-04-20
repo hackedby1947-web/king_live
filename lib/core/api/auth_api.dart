@@ -123,7 +123,7 @@ class AuthApi {
   }
 
   Future<void> unbanUser(String userId) async {
-    await _client.delete('/users/$userId/ban');
+    await _client.delete('/users/$userId/unban');
   }
 
   Future<List<dynamic>> getUserRooms(String userId) async {

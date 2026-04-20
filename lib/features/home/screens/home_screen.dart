@@ -471,7 +471,7 @@ class _RoomCard extends StatelessWidget {
                             children: [
                               Flexible(
                                 child: Text(
-                                  room.host?.username ?? '',
+                                  room.host?.displayName ?? room.host?.username ?? '',
                                   style: const TextStyle(
                                     color:      Colors.white,
                                     fontSize:   11,
@@ -879,7 +879,7 @@ class _SearchSheetState extends State<_SearchSheet> {
                                         overflow:  TextOverflow.ellipsis),
                                     const SizedBox(height: 3),
                                     Text(
-                                      room.host?.username ?? '',
+                                      room.host?.displayName ?? room.host?.username ?? '',
                                       style: const TextStyle(
                                           color:   Colors.white54,
                                           fontSize: 12),

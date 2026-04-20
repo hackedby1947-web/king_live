@@ -80,6 +80,7 @@ dependencies:
   just_audio: ^0.9.40
   file_picker: ^8.1.2
   google_sign_in: ^6.2.1
+  crypto: ^3.0.3
 
   #carousels
   carousel_slider: ^5.0.0
