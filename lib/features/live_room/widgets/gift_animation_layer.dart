@@ -78,20 +78,16 @@ class _GiftAnimationLayerState extends State<GiftAnimationLayer>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // SVGA animation
+          // SVGA animation — fullscreen
           if (_loaded && _ctrl?.videoItem != null)
-            Positioned(
-              bottom: 160,
-              left:   0,
-              right:  0,
-              height: 300,
-              child:  SVGAImage(_ctrl!),
+            Positioned.fill(
+              child: SVGAImage(_ctrl!),
             ),
 
-          // Sender banner — always show when loaded
+          // Sender banner — bottom left
           if (_loaded)
             Positioned(
-              bottom: 140,
+              bottom: 160,
               left:   16,
               child:  _GiftBanner(gift: widget.gift),
             ),

@@ -334,6 +334,12 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           emit(state.copyWith(userCoinBalance: newCoins));
         }
 
+      case 'diamond.update':
+        final diamonds = ev.data['diamond_balance'] as int?;
+        if (diamonds != null) {
+          emit(state.copyWith(hostDiamondBalance: diamonds));
+        }
+
       case 'gift.error':
         emit(state.copyWith(
           giftError: ev.data['message'] as String? ?? 'Not enough coins.',
