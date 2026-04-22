@@ -24,7 +24,7 @@ class GameApi {
 
   // ── 1. Get config + game list from our server ─────────────────────────────
 
-  Future<GameConfig> getConfig({
+  Future<GameConfig> getConfig({ //game list? //
     required String userId,
     String? roomId,
   }) async {
@@ -43,12 +43,13 @@ class GameApi {
       throw Exception(data['msg'] ?? 'getConfig failed');
     }
 
+//Send this data over
     return GameConfig.fromJson(data['data'] as Map<String, dynamic>);
-  }
+  }  // this function calls the api and gets the game list from the server. get it?
 
   // ── 2. Exchange code for ss_token via our server ──────────────────────────
 
-  Future<SsTokenData> getSsToken({required String code}) async {
+  Future<SsTokenData> getSsToken({required String? code}) async {
     final res = await _client.get('/game/sstoken', params: {'code': code});
     return SsTokenData.fromJson(res as Map<String, dynamic>);
   }
@@ -64,42 +65,88 @@ class GameApi {
 
 // ── Models ────────────────────────────────────────────────────────────────────
 
-class GameConfig {
-  final String       appChannel;
-  final String       appId;
-  final String       userId;
-  final String       code;
-  final int?         roomId;
-  final int          gameMode;
-  final String?      currencyIcon;
+class GameConfig { 
+  String? appChannel;//Off work, two hours later, lunch time?
+  String? appId;
+  String? userId;
+  String? code;
+  String? roomId;
+  int? gameMode;
+  int? language;
+  int? gsp;
+  final GameConfigConfig? gameConfig;
   final List<GameItem> games;
+  //int code;
 
-  const GameConfig({
-    required this.appChannel,
-    required this.appId,
-    required this.userId,
-    required this.code,
+  GameConfig({
+     this.appChannel,
+    this.appId,
+    this.userId,
+    this.code,
     this.roomId,
-    required this.gameMode,
-    this.currencyIcon,
+    this.gameMode,
+    this.language,
+    this.gsp,
+    this.gameConfig,
     required this.games,
+    //this.code
   });
 
-  factory GameConfig.fromJson(Map<String, dynamic> j) => GameConfig(
-    appChannel:  j['appChannel']  as String? ?? '',
-    appId:       j['appId']       as String? ?? '',
-    userId:      j['userId']      as String? ?? '',
-    code:        j['code']        as String? ?? '',
-    roomId:      j['roomId']      as int?,
-    gameMode:    j['gameMode']    as int? ?? 2,
-    currencyIcon: (j['gameConfig'] as Map<String, dynamic>?)?['currencyIcon'] as String?,
-    games: ((j['lists'] as List?) ?? [])
+  factory GameConfig.fromJson(Map<String, dynamic> source) {
+    return GameConfig(
+      appChannel: source['appChannel'] as String,
+      appId: source['appId']?.toString(),
+      userId: source['userId'] as String,
+      code: source['code'] as String,
+      roomId: source['roomId']?.toString(),
+      gameMode: source['gameMode'] as int,
+      language: source['language'] as int,
+      gsp: source['gsp'] as int,
+      gameConfig: GameConfigConfig.fromJson(source['gameConfig']),
+      games: ((source['lists'] as List?) ?? [])
         .whereType<Map<String, dynamic>>()
         .where((g) => (g['status'] as int? ?? 0) == 1)
         .map(GameItem.fromJson)
         .toList(),
-  );
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'appChannel': appChannel,
+        'appId': appId,
+        'userId': userId,
+        'code': code,
+        'roomId': roomId,
+        'gameMode': gameMode,
+        'language': language,
+        'gsp': gsp,
+        'gameConfig': gameConfig!.toJson(),
+      };
 }
+
+class  GameConfigConfig {
+   int? sceneMode;
+  String? currencyIcon;
+
+  GameConfigConfig({
+    this.sceneMode,
+    this.currencyIcon,
+  });
+
+  factory GameConfigConfig.fromJson(Map<String, dynamic> source) {
+    return GameConfigConfig(
+      sceneMode: source['sceneMode'] as int,
+      currencyIcon: source['currencyIcon'] as String,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'sceneMode': sceneMode,
+        'currencyIcon': currencyIcon,
+      };
+}
+
+
 
 class GameItem {
   final int    id;
@@ -124,6 +171,7 @@ class GameItem {
     status:  j['status'] as int? ?? 1,
   );
 }
+
 
 class SsTokenData {
   final String ssToken;

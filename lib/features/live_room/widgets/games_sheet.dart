@@ -1,10 +1,15 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../../core/api/game_api.dart';
 
-class GamesSheet extends StatefulWidget {
+class GamesSheet extends StatefulWidget { //run game. ? should i take build?
   final String  userId;
   final String? roomId;
 
@@ -165,13 +170,13 @@ class _GamesSheetState extends State<GamesSheet> {
         game:  games[i],
         onTap: () {
           Navigator.pop(context);
-          _openGame(context, games[i]);
+          _openGame(context, games[i],_config);
         },
       ),
     );
   }
 
-  void _openGame(BuildContext context, GameItem game) {
+  void _openGame(BuildContext context, GameItem game, GameConfig? config) {
     showModalBottomSheet(
       context:            context,
       isScrollControlled: true,
@@ -181,7 +186,8 @@ class _GamesSheetState extends State<GamesSheet> {
         game:   game,
         userId: widget.userId,
         roomId: widget.roomId,
-        appId:  GameApi.appIdStatic,
+        appId:  GameApi.appIdStatic, 
+        gameConfig: config, //config, that is why it asking to initialize while calling the constructor, pass the config here
       ),
     );
   }
@@ -238,13 +244,15 @@ class GameWebViewSheet extends StatefulWidget {
   final String   userId;
   final String?  roomId;
   final String   appId;
+  final GameConfig? gameConfig; //api?
 
   const GameWebViewSheet({
     super.key,
     required this.game,
     required this.userId,
     required this.appId,
-    this.roomId,
+    required this.gameConfig, //you passed gameconfig paramenter here // broken // game loaded , but error code 1018
+    this.roomId, //copy send sootalk, 
   });
 
   @override
@@ -266,7 +274,7 @@ class _GameWebViewSheetState extends State<GameWebViewSheet> {
       'user_id': widget.userId,
       if (widget.roomId != null) 'room_id': widget.roomId!,
     });
-
+    print(uri.toString());
     _ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xFF0F0A1A))
@@ -275,6 +283,26 @@ class _GameWebViewSheetState extends State<GameWebViewSheet> {
         onPageFinished: (_) => setState(() => _loading = false),
       ))
       ..loadRequest(uri);
+
+      EventChannel eventChannelPlugin = const EventChannel('baishunChannel');
+      eventChannelPlugin.receiveBroadcastStream().listen((event) {
+        final obj = json.decode(event);
+        String jsFunName = obj['jsCallback'];
+
+        if (jsFunName.contains('getConfig')) {
+          print("BSGAME 游戏调⽤getConfig main.dart");
+
+          if (widget.gameConfig != null) {
+            final jsonData = jsonEncode(widget.gameConfig!.toJson());
+            final jsUrl = "$jsFunName($jsonData)";
+
+            print("JS CALL => $jsUrl"); // debug
+            _ctrl.runJavaScript(jsUrl);
+          } else {
+            print("⚠️ gameConfig is null");
+          }
+        }
+      });
   }
 
   @override

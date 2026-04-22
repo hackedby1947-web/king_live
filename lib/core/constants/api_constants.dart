@@ -1,5 +1,5 @@
 class ApiConstants {
-  ApiConstants._();
+  ApiConstants._(); //How to obtain GameConfig for your service, calling this api to obtain game config, 
 
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
