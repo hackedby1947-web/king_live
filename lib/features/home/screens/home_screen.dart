@@ -13,6 +13,7 @@ import '../../../core/models/live_room.dart';
 import '../bloc/home_bloc.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../notifications/bloc/notification_bloc.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -35,6 +36,7 @@ class _HomeScreenState extends State<HomeScreen>
     _tabs.addListener(_onTabChange);
     _scroll.addListener(_onScroll);
     context.read<HomeBloc>().add(LoadHomeEvent());
+    WakelockPlus.enable();
   }
 
   void _onTabChange() {
