@@ -1,11 +1,14 @@
 class ChatMessage {
-  final String id;
-  final String userId;
-  final String username;
-  final String? avatarUrl;
-  final String text;
-  final int userLevel;
-  final DateTime createdAt;
+  final String    id;
+  final String    userId;
+  final String    username;
+  final String?   avatarUrl;
+  final String    text;
+  final int       userLevel;
+  final DateTime  createdAt;
+  final bool      isSystem;     // true for join/leave/gift notifications
+  final String?   systemType;   // 'joined' | 'left' | 'gift'
+  final Map<String, dynamic>? meta; // extra data for gift notifications
 
   const ChatMessage({
     required this.id,
@@ -15,6 +18,9 @@ class ChatMessage {
     required this.text,
     required this.userLevel,
     required this.createdAt,
+    this.isSystem   = false,
+    this.systemType,
+    this.meta,
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
@@ -28,5 +34,52 @@ class ChatMessage {
         createdAt: j['ts'] != null
             ? DateTime.fromMillisecondsSinceEpoch((j['ts'] as int) * 1000)
             : DateTime.now(),
+      );
+
+  // Factory for join/leave system messages
+  factory ChatMessage.system({
+    required String userId,
+    required String username,
+    String? avatarUrl,
+    required String systemType, // 'joined' | 'left'
+  }) =>
+      ChatMessage(
+        id:         'sys_${DateTime.now().millisecondsSinceEpoch}',
+        userId:     userId,
+        username:   username,
+        avatarUrl:  avatarUrl,
+        text:       systemType == 'joined' ? 'joined the room' : 'left the room',
+        userLevel:  1,
+        createdAt:  DateTime.now(),
+        isSystem:   true,
+        systemType: systemType,
+      );
+
+  // Factory for gift notification
+  factory ChatMessage.gift({
+    required String senderId,
+    required String senderName,
+    String? senderAvatar,
+    required String giftName,
+    required String giftThumbnail,
+    required int    quantity,
+    required String targetName,
+  }) =>
+      ChatMessage(
+        id:         'gift_${DateTime.now().millisecondsSinceEpoch}',
+        userId:     senderId,
+        username:   senderName,
+        avatarUrl:  senderAvatar,
+        text:       'sent $giftName',
+        userLevel:  1,
+        createdAt:  DateTime.now(),
+        isSystem:   true,
+        systemType: 'gift',
+        meta: {
+          'gift_name':      giftName,
+          'gift_thumbnail': giftThumbnail,
+          'quantity':       quantity,
+          'target_name':    targetName,
+        },
       );
 }

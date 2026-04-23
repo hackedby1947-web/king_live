@@ -15,20 +15,26 @@ import 'features/notifications/bloc/notification_bloc.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor:           Colors.transparent,
-    statusBarIconBrightness:  Brightness.light,
-    systemNavigationBarColor: Color(0xFF0F0A1A),
-  ));
+  try {
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
 
-  await configureDependencies();
+    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      systemNavigationBarColor: Color(0xFF0F0A1A),
+    ));
 
-  // Initialize Firebase push notifications
-  await PushNotificationService.initialize();
+    await configureDependencies();
+
+    await PushNotificationService.initialize();
+
+  } catch (e, stack) {
+    print("🔥 STARTUP ERROR: $e");
+    print(stack);
+  }
 
   runApp(const KingLiveApp());
 }

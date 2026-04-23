@@ -85,6 +85,9 @@ class AppUser {
     int?    videoLiveDays,
     int?    totalLiveMinutes,
     int?    totalLiveHours,
+    int?    followerCount,
+    int?    followingCount,
+    bool?   isFollowing,
   }) =>
       AppUser(
         id:             id,
@@ -102,10 +105,10 @@ class AppUser {
         videoLiveDays:    videoLiveDays    ?? this.videoLiveDays,
         totalLiveMinutes: totalLiveMinutes ?? this.totalLiveMinutes,
         totalLiveHours:   totalLiveHours   ?? this.totalLiveHours,
-        followerCount:  followerCount,
-        followingCount: followingCount,
+        followerCount:  followerCount  ?? this.followerCount,
+        followingCount: followingCount ?? this.followingCount,
         role:           role,
         countryCode:    countryCode,
-        isFollowing:    isFollowing,
+        isFollowing:    isFollowing    ?? this.isFollowing,
       );
 }

@@ -72,9 +72,9 @@ class _HomeBannerSliderState extends State<HomeBannerSlider> {
           carouselController: _controller,
           itemCount:           _banners.length,
           options: CarouselOptions(
-            height:           160,
-            viewportFraction: 0.92,
-            enlargeCenterPage: true,
+            height:           90,
+            viewportFraction: 1.0,
+            enlargeCenterPage: false,
             enlargeFactor:    0.15,
             autoPlay:         true,
             autoPlayInterval: const Duration(seconds: 4),
@@ -109,7 +109,7 @@ class _HomeBannerSliderState extends State<HomeBannerSlider> {
                     // Banner image
                     CachedNetworkImage(
                       imageUrl:    url,
-                      fit:         BoxFit.cover,
+                      fit:         BoxFit.contain,
                       placeholder: (_, __) => Container(
                         color: const Color(0xFF1A1035),
                         child: const Center(

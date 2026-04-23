@@ -145,7 +145,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       final roomJson = roomData['room'] as Map<String, dynamic>;
       final type     = _parseType(roomJson['type'] as String? ?? 'video');
       final seats    = List.generate(
-        roomJson['seat_count'] as int? ?? 16,
+        roomJson['seat_count'] as int? ?? 8,
         RoomSeat.empty,
       );
 
@@ -182,6 +182,16 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
             ? state.viewerCount
             : (roomData['viewer_count'] as int? ?? 0),
       ));
+
+      // Add own join message
+      final myJoinMsg = ChatMessage.system(
+        userId:     state.currentUserId,
+        username:   roomData['current_username'] as String? ?? 'You',
+        avatarUrl:  roomData['current_user_avatar'] as String?,
+        systemType: 'joined',
+      );
+      final withJoin = List<ChatMessage>.from(state.chatMessages)..add(myJoinMsg);
+      emit(state.copyWith(chatMessages: withJoin));
 
       // Init Agora
       final isVideo = type == RoomType.video;
@@ -282,8 +292,12 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
   void _onRemoteJoined(AgoraRemoteUserJoinedEvent e, Emitter<LiveRoomState> emit) {
     if (state.roomType == RoomType.video) {
-      // When remote user joins, their camera is on by default
-      emit(state.copyWith(remoteHostUid: e.uid, remoteHostCameraOff: false));
+      // Only set remoteHostUid if the joining user IS the actual host
+      // Co-hosts (call participants) must NOT replace the main video
+      if (e.uid == state.hostUid) {
+        emit(state.copyWith(remoteHostUid: e.uid, remoteHostCameraOff: false));
+      }
+      // Co-hosts are tracked in callParticipants via call.joined WS event
     } else {
       final uids = List<int>.from(state.remoteAudioUids)..add(e.uid);
       emit(state.copyWith(remoteAudioUids: uids));
@@ -354,8 +368,6 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         emit(state.copyWith(clearGiftError: true));
 
       case 'gift.animation':
-
-          // show animation
           final animation = GiftAnimation.fromJson(ev.data);
 
           final targetUserId = ev.data['target_user_id']?.toString();
@@ -366,19 +378,34 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           if (targetUserId != null) {
             for (var i = 0; i < seats.length; i++) {
               if (seats[i].userId == targetUserId) {
-
                 seats[i] = seats[i].copyWith(
                   giftCoins: seats[i].giftCoins + coins,
                 );
-
                 break;
               }
             }
           }
 
+          // Add gift notification to chat
+          final giftMsg = ChatMessage.gift(
+            senderId:      animation.senderId,
+            senderName:    animation.senderName,
+            senderAvatar:  animation.senderAvatar.isNotEmpty
+                               ? animation.senderAvatar : null,
+            giftName:      animation.giftName,
+            giftThumbnail: animation.giftThumbnail,
+            quantity:      animation.quantity,
+            targetName:    state.host?['display_name'] as String? ??
+                           state.host?['username']     as String? ?? 'Host',
+          );
+          final giftChats = List<ChatMessage>.from(state.chatMessages)
+              ..add(giftMsg);
+          if (giftChats.length > 200) giftChats.removeAt(0);
+
           emit(state.copyWith(
-            activeGift: animation,
-            seats: seats,
+            activeGift:   animation,
+            seats:        seats,
+            chatMessages: giftChats,
           ));
 
         break;

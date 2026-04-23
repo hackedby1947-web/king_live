@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/api/auth_api.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/models/app_user.dart';
+import 'followers_sheet.dart';
 
 /// Shows a quick profile sheet for any user.
 /// Call [ShortProfileSheet.show] from anywhere.
@@ -58,16 +59,31 @@ class _ShortProfileSheetState extends State<ShortProfileSheet> {
     try {
       if (_following) {
         await _api.unfollowUser(_user!.id.toString());
+        setState(() {
+          _following = false;
+          _user = _user!.copyWith(
+            followerCount: (_user!.followerCount - 1).clamp(0, 999999),
+          );
+        });
       } else {
         await _api.followUser(_user!.id.toString());
+        setState(() {
+          _following = true;
+          _user = _user!.copyWith(
+            followerCount: _user!.followerCount + 1,
+          );
+        });
       }
-      setState(() {
-        _following = !_following;
-      });
-      // Reload to get updated counts
-      _load();
-    } catch (_) {}
-    setState(() => _followLoading = false);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Failed: $e'),
+          backgroundColor: const Color(0xFFE74C3C),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _followLoading = false);
+    }
   }
 
   String _fmt(int n) {
@@ -313,19 +329,29 @@ class _ShortProfileSheetState extends State<ShortProfileSheet> {
               _StatItem(
                 label: 'Followers',
                 value: _fmt(user.followerCount),
-                onTap: () {
-                  Navigator.pop(context);
-                  context.push('/profile/${user.id}');
-                },
+                onTap: () => showModalBottomSheet(
+                  context:            context,
+                  isScrollControlled: true,
+                  backgroundColor:    Colors.transparent,
+                  builder: (_) => FollowersSheet(
+                    userId:      user.id.toString(),
+                    isFollowers: true,
+                  ),
+                ),
               ),
               _divider(),
               _StatItem(
                 label: 'Following',
                 value: _fmt(user.followingCount),
-                onTap: () {
-                  Navigator.pop(context);
-                  context.push('/profile/${user.id}');
-                },
+                onTap: () => showModalBottomSheet(
+                  context:            context,
+                  isScrollControlled: true,
+                  backgroundColor:    Colors.transparent,
+                  builder: (_) => FollowersSheet(
+                    userId:      user.id.toString(),
+                    isFollowers: false,
+                  ),
+                ),
               ),
               _divider(),
               _StatItem(
