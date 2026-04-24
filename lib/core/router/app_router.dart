@@ -1,7 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+//import 'package:king_live/features/reels/api/reel_api.dart';
+import '../../features/reels/api/reel_api.dart';
+import '../../features/reels/bloc/reel_bloc.dart';
+import '../../features/reels/screens/discover_screen.dart';
+import '../../features/reels/screens/profile_reels_screen.dart';
 import 'package:king_live/core/models/live_room.dart';
+//import 'package:king_live/features/reels/bloc/reel_bloc.dart';
+//import 'package:king_live/features/reels/screens/discover_screen.dart';
+//import 'package:king_live/features/reels/screens/profile_reels_screen.dart';
 
 import '../di/injection.dart';
 import '../../features/auth/bloc/auth_bloc.dart';
@@ -187,6 +195,17 @@ class AppRouter {
       GoRoute(
         path:    '/wallet',
         builder: (_, __) => const WalletScreen(),
+      ),
+      GoRoute(
+        path: '/discover',
+        builder: (_, __) => const DiscoverScreen(),
+      ),
+      GoRoute(
+        path: '/my-reels',
+        builder: (_, __) => BlocProvider(
+          create: (_) => ReelBloc(api: ReelApi(client: getIt())),
+          child: const ProfileReelsScreen(isMyProfile: true),
+        ),
       ),
     ],
   );

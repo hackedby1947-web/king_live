@@ -644,7 +644,7 @@ class _BottomNav extends StatelessWidget {
             _NavItem(
               icon:  Icons.explore_outlined,
               label: 'Discover',
-              onTap: () => context.push('/newsfeed'),
+              onTap: () => context.push('/discover'),
             ),
             _NavItem(
               icon:  Icons.person_outline,

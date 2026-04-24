@@ -183,14 +183,14 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
             : (roomData['viewer_count'] as int? ?? 0),
       ));
 
-      final myJoinMsg = ChatMessage.system(
-        userId:     state.currentUserId,
-        username:   roomData['current_username'] as String? ?? 'You',
-        avatarUrl:  roomData['current_user_avatar'] as String?,
-        systemType: 'joined',
-      );
-      final withJoin = List<ChatMessage>.from(state.chatMessages)..add(myJoinMsg);
-      emit(state.copyWith(chatMessages: withJoin));
+      // final myJoinMsg = ChatMessage.system(
+      //   userId:     state.currentUserId,
+      //   username:   roomData['current_username'] as String? ?? 'You',
+      //   avatarUrl:  roomData['current_user_avatar'] as String?,
+      //   systemType: 'joined',
+      // );
+      // final withJoin = List<ChatMessage>.from(state.chatMessages)..add(myJoinMsg);
+      // emit(state.copyWith(chatMessages: withJoin));
 
       // Init Agora
       final isVideo = type == RoomType.video;
@@ -394,8 +394,15 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
             giftName:      animation.giftName,
             giftThumbnail: animation.giftThumbnail,
             quantity:      animation.quantity,
-            targetName:    state.host?['display_name'] as String? ??
-                           state.host?['username']     as String? ?? 'Host',
+            targetName: () {
+                  final tid = ev.data['target_user_id']?.toString();
+                  if (tid != null) {
+                    final seat = state.seats.where((s) => s.userId == tid).firstOrNull;
+                    if (seat?.username?.isNotEmpty == true) return seat!.username!;
+                  }
+                  return state.host?['display_name'] as String? ??
+                        state.host?['username']     as String? ?? 'Host';
+                }(),
           );
           final giftChats = List<ChatMessage>.from(state.chatMessages)
               ..add(giftMsg);

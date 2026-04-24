@@ -10,6 +10,9 @@ import 'package:king_live/core/api/auth_api.dart';
 import 'package:king_live/core/di/injection.dart';
 import 'package:king_live/core/models/app_user.dart';
 import 'package:king_live/features/profile/widgets/followers_sheet.dart';
+import 'package:king_live/features/reels/screens/profile_reels_screen.dart';
+import 'package:king_live/features/reels/bloc/reel_bloc.dart';
+import 'package:king_live/features/reels/api/reel_api.dart';
 
 import '../bloc/profile_bloc.dart';
 import '../../auth/bloc/auth_bloc.dart';
@@ -119,7 +122,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               backgroundColor:    Colors.transparent,
                               builder: (_) => _StatsSheet(user: user),
                             );
-                          } else if (val == 'logout') {
+                          }
+                          else if (val == 'reels') {
+                            Navigator.push(
+                              ctx,
+                              MaterialPageRoute(
+                                builder: (_) => BlocProvider(
+                                  create: (_) => ReelBloc(
+                                      api: ReelApi(client: getIt())),
+                                  child: const ProfileReelsScreen(
+                                      isMyProfile: true),
+                                ),
+                              ),
+                            );
+                          }
+                           else if (val == 'logout') {
                             showDialog(
                               context: ctx,
                               builder: (_) => AlertDialog(
@@ -161,6 +178,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   color: Color(0xFFFFD700), size: 18),
                               SizedBox(width: 10),
                               Text('My Stats',
+                                  style: TextStyle(color: Colors.white)),
+                            ]),
+                          ),
+                          const PopupMenuItem(
+                            value: 'reels',
+                            child: Row(children: [
+                              Icon(Icons.video_library_outlined,
+                                  color: Color(0xFF9B59B6), size: 18),
+                              SizedBox(width: 10),
+                              Text('My Reels',
                                   style: TextStyle(color: Colors.white)),
                             ]),
                           ),
