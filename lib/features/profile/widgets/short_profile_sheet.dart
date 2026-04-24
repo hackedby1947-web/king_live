@@ -1,11 +1,17 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/api/auth_api.dart';
+import '../../auth/bloc/auth_bloc.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/models/app_user.dart';
 import 'followers_sheet.dart';
+import '../../chat/bloc/chat_bloc.dart';
+import '../../chat/models/dm_models.dart';
+import '../../chat/screens/chat_screen.dart';
 
 /// Shows a quick profile sheet for any user.
 /// Call [ShortProfileSheet.show] from anywhere.
@@ -195,7 +201,41 @@ class _ShortProfileSheetState extends State<ShortProfileSheet> {
               right:  16,
               child: Row(
                 children: [
-                  // Follow button
+                  // Chat button
+              if (context.read<AuthBloc>().state is AuthAuthenticated &&
+                  user.id != (context.read<AuthBloc>().state as AuthAuthenticated).user.id) ...[
+                ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatScreen(
+                          otherUser: DmUser(
+                            id:         user.id,
+                            username:   user.displayName ?? user.username ?? '',
+                            avatarUrl:  user.avatarUrl,
+                            isVerified: user.isVerified,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                  label: const Text('Chat'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2D1B4E),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+
+              // Follow button
                   GestureDetector(
                     onTap: _toggleFollow,
                     child: Container(

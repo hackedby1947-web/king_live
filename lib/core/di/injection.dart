@@ -3,6 +3,7 @@ import 'package:get_it/get_it.dart';
 
 import '../api/api_client.dart';
 import '../api/auth_api.dart';
+import '../../features/chat/api/chat_api.dart';
 import '../api/gift_api.dart';
 import '../api/media_api.dart';
 import '../api/banner_api.dart';
@@ -19,6 +20,7 @@ import '../../features/go_live/bloc/go_live_bloc.dart';
 import '../../features/home/bloc/home_bloc.dart';
 import '../../features/live_room/bloc/live_room_bloc.dart';
 import '../../features/profile/bloc/profile_bloc.dart';
+import '../../features/chat/bloc/chat_bloc.dart';
 
 final getIt = GetIt.instance;
 
@@ -51,6 +53,8 @@ Future<void> configureDependencies() async {
       BannerApi(client: getIt<ApiClient>()));
   getIt.registerSingleton<PostApi>(
       PostApi(client: getIt<ApiClient>()));
+  getIt.registerSingleton<ChatApi>(
+      ChatApi(client: getIt<ApiClient>()));
 
   // ── Services ──────────────────────────────────────────────────────────────
   getIt.registerSingleton<RealtimeService>(
@@ -94,6 +98,10 @@ Future<void> configureDependencies() async {
       mediaApi:      getIt<MediaApi>(),
       currentUserId: userId,
     ),
+  );
+
+  getIt.registerFactory<ChatBloc>(
+    () => ChatBloc(api: getIt<ChatApi>()),
   );
 
   // Note: RealtimeService.connect() is called by AuthBloc after login,

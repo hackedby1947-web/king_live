@@ -145,7 +145,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       final roomJson = roomData['room'] as Map<String, dynamic>;
       final type     = _parseType(roomJson['type'] as String? ?? 'video');
       final seats    = List.generate(
-        roomJson['seat_count'] as int? ?? 8,
+        roomJson['seat_count'] as int? ?? 16,
         RoomSeat.empty,
       );
 
@@ -183,7 +183,6 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
             : (roomData['viewer_count'] as int? ?? 0),
       ));
 
-      // Add own join message
       final myJoinMsg = ChatMessage.system(
         userId:     state.currentUserId,
         username:   roomData['current_username'] as String? ?? 'You',
@@ -429,11 +428,20 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         if (!newViewers.any((v) => v['user_id'] == joined['user_id'])) {
           newViewers.add(joined);
         }
-        // Use authoritative count from server if provided, else increment
+        // Add join system message to chat — visible to everyone in room
+        final joinMsg = ChatMessage.system(
+          userId:     ev.data['user_id'].toString(),
+          username:   ev.data['username'] as String? ?? '',
+          avatarUrl:  ev.data['avatar']   as String?,
+          systemType: 'joined',
+        );
+        final joinChats = List<ChatMessage>.from(state.chatMessages)..add(joinMsg);
+        if (joinChats.length > 200) joinChats.removeAt(0);
         final joinedVc = ev.data['viewer_count'] as int?;
         emit(state.copyWith(
           viewerCount:   joinedVc ?? (state.viewerCount + 1),
           activeViewers: newViewers,
+          chatMessages:  joinChats,
         ));
 
       case 'user.left':
@@ -441,12 +449,20 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         final updated = state.activeViewers
             .where((v) => v['user_id'] != leftId)
             .toList();
-        // Use authoritative count from server if provided
+        // Add leave system message to chat
+        final leftMsg = ChatMessage.system(
+          userId:     leftId.toString(),
+          username:   ev.data['username'] as String? ?? '',
+          systemType: 'left',
+        );
+        final leftChats = List<ChatMessage>.from(state.chatMessages)..add(leftMsg);
+        if (leftChats.length > 200) leftChats.removeAt(0);
         final leftVc = ev.data['viewer_count'] as int?;
         final vc     = leftVc ?? (state.viewerCount - 1);
         emit(state.copyWith(
           viewerCount:   vc < 0 ? 0 : vc,
           activeViewers: updated,
+          chatMessages:  leftChats,
         ));
 
       case 'seat.request':

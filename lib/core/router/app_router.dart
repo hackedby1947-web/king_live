@@ -23,6 +23,10 @@ import '../../features/profile/bloc/profile_bloc.dart';
 import '../../features/profile/screens/profile_screen.dart';
 import '../../features/splash/splash_screen.dart';
 import '../../features/wallet/wallet_screen.dart';
+import '../../features/chat/bloc/chat_bloc.dart';
+import '../../features/chat/screens/conversations_screen.dart';
+import '../../features/chat/screens/chat_screen.dart';
+import '../../features/chat/models/dm_models.dart';
 
 class AppRouter {
   AppRouter._();
@@ -152,6 +156,30 @@ class AppRouter {
             create: (_) => getIt.get<ProfileBloc>(param1: userId)
               ..add(LoadProfileEvent(userId)),
             child: ProfileScreen(userId: userId),
+          );
+        },
+      ),
+
+      GoRoute(
+        path: '/messages',
+        builder: (_, __) => BlocProvider(
+          create: (_) => getIt<ChatBloc>()..add(LoadConversationsEvent()),
+          child: const ConversationsScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: '/messages/:userId',
+        builder: (_, state) {
+          final userId = int.parse(state.pathParameters['userId']!);
+          final extra  = state.extra as Map<String, dynamic>?;
+          final user   = extra?['user'] as DmUser?;
+          return BlocProvider(
+            create: (_) => getIt<ChatBloc>()
+                ..add(OpenConversationEvent(userId)),
+            child: ChatScreen(
+              otherUser: user ?? DmUser(id: userId, username: ''),
+            ),
           );
         },
       ),

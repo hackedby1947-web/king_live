@@ -2,6 +2,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/api/auth_api.dart';
+import '../../chat/api/chat_api.dart';
+import '../../chat/models/dm_models.dart';
+import '../../chat/screens/chat_screen.dart';
 import '../../../core/di/injection.dart';
 import 'short_profile_sheet.dart';
 
@@ -182,11 +185,44 @@ class _FollowersSheetState extends State<FollowersSheet> {
           subtitle: Text(
             'ID: ${_displayId(id)}',
             style: const TextStyle(color: Color(0xFF9B59B6), fontSize: 11)),
-          trailing: _ActionButton(
-            isFollowers: widget.isFollowers,
-            isFollowing: isFollowing,
-            isLoading:   isLoading,
-            onTap:       () => _toggleFollow(id, isFollowing),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Chat button
+              GestureDetector(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ChatScreen(
+                      otherUser: DmUser(
+                        id:         id,
+                        username:   displayName ?? username,
+                        avatarUrl:  fixedAvatar,
+                        isVerified: u['is_verified'] as bool? ?? false,
+                      ),
+                    ),
+                  ),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color:        const Color(0xFF1A0A2E),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.white24),
+                  ),
+                  child: const Icon(Icons.chat_bubble_outline,
+                      color: Colors.white70, size: 14),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _ActionButton(
+                isFollowers: widget.isFollowers,
+                isFollowing: isFollowing,
+                isLoading:   isLoading,
+                onTap:       () => _toggleFollow(id, isFollowing),
+              ),
+            ],
           ),
         );
       },
