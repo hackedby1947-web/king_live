@@ -201,8 +201,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         }
 
         // Call rejected / full feedback for viewer
-        // Stream ended — show dialog and go home
-        if (state.streamEnded && !state.isHost) {
+        // Stream ended — show dialog and go home (for everyone)
+        if (state.streamEnded) {
           showDialog(
             context: ctx,
             barrierDismissible: false,
@@ -653,7 +653,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                     );
                   }
                 : null,
-            onBackground: (state.isHost && state.roomType == RoomType.audioBoard)
+            onBackground: (state.isHost && (state.roomType == RoomType.audioBoard || state.roomType == RoomType.audio))
                 ? () => showModalBottomSheet(
                     context:            ctx,
                     isScrollControlled: true,

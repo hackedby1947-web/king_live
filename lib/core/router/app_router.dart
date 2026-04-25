@@ -47,6 +47,17 @@ class AppRouter {
     redirect: (context, state) {
       // Let splash always run first
       if (state.matchedLocation == '/') return null;
+
+      // Handle deep links: kinglive://live/<roomId>
+      // go_router receives the path portion — if it starts with /live/
+      // and has no matched route, it means it came from a deep link
+      final uri = state.uri;
+      if (uri.scheme == 'kinglive' && uri.host == 'live') {
+        // kinglive://live/<roomId> → the roomId is the first path segment
+        final roomId = uri.pathSegments.isNotEmpty
+            ? uri.pathSegments.first : '';
+        if (roomId.isNotEmpty) return '/live/$roomId';
+      }
       // If navigating to auth but already logged in, go home
       if (state.matchedLocation == '/auth' ||
           state.matchedLocation == '/register') {

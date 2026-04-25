@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../auth/bloc/auth_bloc.dart';
+import '../../core/services/app_version_service.dart';
+import '../../core/di/injection.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -82,6 +84,21 @@ class _SplashScreenState extends State<SplashScreen>
         onTimeout: () => AuthUnauthenticated(),
       );
     }
+    if (!mounted) return;
+
+    // Check app version — show update/maintenance dialog if needed
+    try {
+      final versionService = AppVersionService(client: getIt());
+      final versionResult  = await versionService.check();
+      if (!mounted) return;
+      if (versionResult.needsAction) {
+        final canProceed = await handleVersionCheck(context, versionResult);
+        if (!canProceed || !mounted) return;
+      }
+    } catch (_) {
+      // Version check failed — allow app to proceed normally
+    }
+
     if (!mounted) return;
     final state = authBloc.state;
     if (state is AuthAuthenticated) {

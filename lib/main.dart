@@ -15,28 +15,34 @@ import 'features/notifications/bloc/notification_bloc.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  try {
-    await SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-    ]);
+  // Orientation and UI — these are fast and safe on all devices
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.portraitDown,
+  ]);
 
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: Color(0xFF0F0A1A),
-    ));
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor:            Colors.transparent,
+    statusBarIconBrightness:   Brightness.light,
+    systemNavigationBarColor:  Color(0xFF0F0A1A),
+  ));
 
-    await configureDependencies();
+  // Core DI — only registers factories/singletons, no heavy work
+  await configureDependencies();
 
-    await PushNotificationService.initialize();
-
-  } catch (e, stack) {
-    print("🔥 STARTUP ERROR: $e");
-    print(stack);
-  }
-
+  // Run app immediately — don't block on push notifications
+  // Push init is deferred so slow devices render the splash first
   runApp(const KingLiveApp());
+
+  // Initialize push notifications AFTER app is running
+  // so a crash here doesn't prevent the app from launching
+  Future.delayed(const Duration(seconds: 2), () async {
+    try {
+      await PushNotificationService.initialize();
+    } catch (e) {
+      debugPrint('Push notification init failed: $e');
+    }
+  });
 }
 
 class KingLiveApp extends StatefulWidget {
@@ -52,8 +58,11 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _initDeepLinks();
     WidgetsBinding.instance.addObserver(this);
+    // Defer deep link init slightly so router is ready
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initDeepLinks();
+    });
   }
 
   @override
@@ -65,7 +74,6 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      // Force WS reconnect whenever app comes to foreground
       try {
         getIt<RealtimeService>().forceReconnect();
       } catch (_) {}
@@ -73,20 +81,19 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
   }
 
   void _initDeepLinks() {
-    // Handle deep links when app is already running
-    _appLinks.uriLinkStream.listen((uri) {
-      _handleDeepLink(uri);
-    });
-
-    // Handle deep link that launched the app
-    _appLinks.getInitialLink().then((uri) {
-      if (uri != null) _handleDeepLink(uri);
-    });
+    try {
+      _appLinks.uriLinkStream.listen((uri) {
+        _handleDeepLink(uri);
+      });
+      _appLinks.getInitialLink().then((uri) {
+        if (uri != null) _handleDeepLink(uri);
+      }).catchError((_) {});
+    } catch (e) {
+      debugPrint('Deep link init failed: $e');
+    }
   }
 
   void _handleDeepLink(Uri uri) {
-    // Expected format: kinglive://live/{roomId}
-    // or https://luxliveapi.nebulaqueststudios.com/live/{roomId}
     final segments = uri.pathSegments;
     if (segments.isNotEmpty && segments[0] == 'live' && segments.length > 1) {
       final roomId = segments[1];

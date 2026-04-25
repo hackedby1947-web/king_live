@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-//import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
@@ -12,8 +11,6 @@ import '../../../../core/api/gift_api.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../core/models/gift.dart';
 import '../../../core/services/realtime_service.dart';
-import '../../../core/di/injection.dart' hide getIt;
-import '../../../core/di/injection.dart';
 import '../models/dm_models.dart';
 
 /// Fully self-contained chat screen.
@@ -65,7 +62,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _loading  = false;
       });
       _scrollToBottom();
-    _listenWs();
+      _listenWs();
     } catch (e) {
       if (!mounted) return;
       setState(() { _error = e.toString(); _loading = false; });
@@ -356,30 +353,47 @@ class _MessageBubble extends StatelessWidget {
 }
 
 class _TextBubble extends StatelessWidget {
-  final DmMessage msg; final bool isMine;
+  final DmMessage msg;
+  final bool isMine;
   const _TextBubble({required this.msg, required this.isMine});
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-    children: [
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isMine ? const Color(0xFF9B59B6) : const Color(0xFF2D1B4E),
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(16), topRight: const Radius.circular(16),
-            bottomLeft: Radius.circular(isMine ? 16 : 4),
-            bottomRight: Radius.circular(isMine ? 4 : 16),
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment:
+          isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.of(context).size.width * 0.72,
+          ),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: isMine
+                  ? const Color(0xFF9B59B6)
+                  : const Color(0xFF2D1B4E),
+              borderRadius: BorderRadius.only(
+                topLeft:     const Radius.circular(16),
+                topRight:    const Radius.circular(16),
+                bottomLeft:  Radius.circular(isMine ? 16 : 4),
+                bottomRight: Radius.circular(isMine ? 4 : 16),
+              ),
+            ),
+            child: Text(
+              msg.body ?? '',
+              style: const TextStyle(
+                  color: Colors.white, fontSize: 14, height: 1.4),
+              softWrap: true,
+            ),
           ),
         ),
-        child: Text(msg.body ?? '',
-            style: const TextStyle(color: Colors.white, fontSize: 14)),
-      ),
-      const SizedBox(height: 2),
-      Text(timeago.format(msg.createdAt, locale: 'en_short'),
-          style: const TextStyle(color: Colors.white38, fontSize: 10)),
-    ],
-  );
+        const SizedBox(height: 2),
+        Text(timeago.format(msg.createdAt, locale: 'en_short'),
+            style: const TextStyle(color: Colors.white38, fontSize: 10)),
+      ],
+    );
+  }
 }
 
 class _ImageBubble extends StatelessWidget {

@@ -57,8 +57,11 @@ Future<void> configureDependencies() async {
       ChatApi(client: getIt<ApiClient>()));
 
   // ── Services ──────────────────────────────────────────────────────────────
-  getIt.registerSingleton<RealtimeService>(
-    RealtimeService(storage: getIt<FlutterSecureStorage>()),
+  // Use lazySingleton so RealtimeService is only created when first accessed
+  // (after login) — not at app startup. Prevents WebSocket connection
+  // attempts on slow devices before the user is even authenticated.
+  getIt.registerLazySingleton<RealtimeService>(
+    () => RealtimeService(storage: getIt<FlutterSecureStorage>()),
   );
 
   // ── BLoCs ─────────────────────────────────────────────────────────────────
@@ -76,7 +79,10 @@ Future<void> configureDependencies() async {
   );
 
   getIt.registerFactory<HomeBloc>(
-      () => HomeBloc(roomApi: getIt<RoomApi>(), realtime: getIt<RealtimeService>()));
+      () => HomeBloc(
+            roomApi:  getIt<RoomApi>(),
+            realtime: getIt<RealtimeService>(),
+          ));
 
   getIt.registerFactory<GoLiveBloc>(() => GoLiveBloc(
         roomApi:  getIt<RoomApi>(),

@@ -10,10 +10,6 @@ import 'package:go_router/go_router.dart';
 import 'package:shimmer/shimmer.dart';
 
 import '../../../core/models/live_room.dart';
-import '../../../core/services/realtime_service.dart';
-import '../../chat/bloc/chat_bloc.dart';
-import '../../chat/api/chat_api.dart';
-import '../../../core/di/injection.dart';
 import '../bloc/home_bloc.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../notifications/bloc/notification_bloc.dart';
@@ -219,12 +215,6 @@ class _AppBar extends StatelessWidget {
                       ],
                     ),
                   ),
-                  // Leaderboard icon in top bar
-                  IconButton(
-                    icon: const Icon(Icons.leaderboard_outlined,
-                        color: Colors.white70),
-                    onPressed: () => context.push('/leaderboard'),
-                  ),
                   IconButton(
                     icon: const Icon(Icons.search, color: Colors.white70),
                     onPressed: () => showModalBottomSheet(
@@ -305,6 +295,7 @@ class _RoomGrid extends StatelessWidget {
               context.read<HomeBloc>().add(RefreshHomeEvent()),
           child: CustomScrollView(
             controller: scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               // Banner slider
               const SliverToBoxAdapter(
@@ -639,110 +630,22 @@ class _BottomNav extends StatelessWidget {
               isActive: true,
               onTap:    () {},
             ),
-            _ChatNavItem(),
+            _NavItem(
+              icon:  Icons.leaderboard_outlined,
+              label: 'Ranking',
+              onTap: () => context.push('/leaderboard'),
+            ),
             const SizedBox(width: 64),
             _NavItem(
               icon:  Icons.explore_outlined,
               label: 'Discover',
-              onTap: () => context.push('/discover'),
+              onTap: () => context.push('/newsfeed'),
             ),
             _NavItem(
               icon:  Icons.person_outline,
               label: 'Me',
               onTap: () => context.push('/profile/me'),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ── Chat nav item with unread badge ──────────────────────────────────────────
-
-class _ChatNavItem extends StatefulWidget {
-  @override
-  State<_ChatNavItem> createState() => _ChatNavItemState();
-}
-
-class _ChatNavItemState extends State<_ChatNavItem> {
-  int                  _unread  = 0;
-  bool                 _loading = false;
-  StreamSubscription?  _wsSub;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadUnread();
-    // Listen for DM messages to update badge instantly
-    _wsSub = getIt<RealtimeService>().events.listen((event) {
-      if (event.type == 'dm.message') _loadUnread();
-    });
-  }
-
-  @override
-  void dispose() {
-    _wsSub?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _loadUnread() async {
-    if (_loading) return;
-    setState(() => _loading = true);
-    try {
-      final count = await ChatApi(client: getIt()).getUnreadCount();
-      if (mounted) setState(() { _unread = count; _loading = false; });
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () async {
-        await context.push('/messages');
-        _loadUnread(); // refresh badge when returning
-      },
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const Icon(Icons.chat_bubble_outline,
-                    color: Colors.white38, size: 24),
-                if (_unread > 0)
-                  Positioned(
-                    right: -4,
-                    top:   -4,
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFE74C3C),
-                        shape: BoxShape.circle,
-                      ),
-                      constraints: const BoxConstraints(
-                          minWidth: 16, minHeight: 16),
-                      child: Text(
-                        _unread > 99 ? '99+' : '$_unread',
-                        style: const TextStyle(
-                          color:      Colors.white,
-                          fontSize:   9,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 2),
-            const Text('Chat',
-                style: TextStyle(color: Colors.white38, fontSize: 10)),
           ],
         ),
       ),

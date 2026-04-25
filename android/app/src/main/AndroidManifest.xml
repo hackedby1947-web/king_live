@@ -55,6 +55,24 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="kinglive"/>
             </intent-filter>
+             <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- Custom scheme: kinglive://live/<roomId> -->
+                <data android:scheme="kinglive" android:host="live" />
+            </intent-filter>
+ 
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- HTTPS deep link: https://luxliveapi.nebulaqueststudios.com/live/<roomId> -->
+                <data
+                    android:scheme="https"
+                    android:host="luxliveapi.nebulaqueststudios.com"
+                    android:pathPrefix="/live/" />
+            </intent-filter>
         </activity>
 
         <!-- image_cropper uses UCropActivity.
