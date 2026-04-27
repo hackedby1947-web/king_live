@@ -741,11 +741,15 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       } else {
         continue;
       }
+      final userId   = seatData['user_id']?.toString();
+      final agoraUid = seatData['agora_uid'] as int?
+          ?? int.tryParse(userId ?? '');
       updated[seatIndex] = updated[seatIndex].copyWith(
-        userId:    seatData['user_id']?.toString(),
-        username:  seatData['username'] as String?,
-        avatarUrl: seatData['avatar']   as String?,
+        userId:    userId,
+        username:  seatData['username']  as String?,
+        avatarUrl: seatData['avatar']    as String?,
         isLocked:  seatData['is_locked'] as bool? ?? false,
+        agoraUid:  agoraUid,
       );
     }
     return updated;
@@ -824,10 +828,15 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     final idx = data['seat_index'] as int?;
     if (idx == null || idx >= state.seats.length) return;
     final seats = List<RoomSeat>.from(state.seats);
+    final userId = data['user_id']?.toString();
+    // agora_uid can come as int or be derived from user_id
+    final agoraUid = data['agora_uid'] as int?
+        ?? int.tryParse(userId ?? '');
     seats[idx] = seats[idx].copyWith(
-      userId:    data['user_id']?.toString(),
-      username:  data['username'] as String?,
-      avatarUrl: data['avatar']   as String?,
+      userId:    userId,
+      username:  data['username']  as String?,
+      avatarUrl: data['avatar']    as String?,
+      agoraUid:  agoraUid,
     );
     emit(state.copyWith(seats: seats));
   }
