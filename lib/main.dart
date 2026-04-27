@@ -11,11 +11,11 @@ import 'core/theme/app_theme.dart';
 import 'core/services/push_notification_service.dart';
 import 'features/auth/bloc/auth_bloc.dart';
 import 'features/notifications/bloc/notification_bloc.dart';
+import 'features/chat/bloc/chat_bloc.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Orientation and UI — these are fast and safe on all devices
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
@@ -27,20 +27,15 @@ void main() async {
     systemNavigationBarColor:  Color(0xFF0F0A1A),
   ));
 
-  // Core DI — only registers factories/singletons, no heavy work
   await configureDependencies();
 
-  // Run app immediately — don't block on push notifications
-  // Push init is deferred so slow devices render the splash first
   runApp(const KingLiveApp());
 
-  // Initialize push notifications AFTER app is running
-  // so a crash here doesn't prevent the app from launching
   Future.delayed(const Duration(seconds: 2), () async {
     try {
       await PushNotificationService.initialize();
     } catch (e) {
-      debugPrint('Push notification init failed: $e');
+      debugPrint('Push notification init failed: \$e');
     }
   });
 }
@@ -59,7 +54,6 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Defer deep link init slightly so router is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initDeepLinks();
     });
@@ -77,6 +71,12 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
       try {
         getIt<RealtimeService>().forceReconnect();
       } catch (_) {}
+      // Fetch unread count from API to catch messages missed while offline
+      try {
+        AppRouter.navigatorKey.currentContext
+            ?.read<ChatBloc>()
+            .add(FetchUnreadCountEvent());
+      } catch (_) {}
     }
   }
 
@@ -89,7 +89,7 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
         if (uri != null) _handleDeepLink(uri);
       }).catchError((_) {});
     } catch (e) {
-      debugPrint('Deep link init failed: $e');
+      debugPrint('Deep link init failed: \$e');
     }
   }
 
@@ -98,7 +98,7 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
     if (segments.isNotEmpty && segments[0] == 'live' && segments.length > 1) {
       final roomId = segments[1];
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        AppRouter.navigatorKey.currentContext?.go('/live/$roomId');
+        AppRouter.navigatorKey.currentContext?.go('/live/\$roomId');
       });
     }
   }
@@ -114,9 +114,12 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
           create: (_) => getIt<NotificationBloc>()
               ..add(RefreshUnreadCountEvent()),
         ),
+        BlocProvider<ChatBloc>(
+          create: (_) => getIt<ChatBloc>(),
+        ),
       ],
       child: MaterialApp.router(
-        title:                      'King Live',
+        title:                      'Dexo Live',
         debugShowCheckedModeBanner: false,
         theme:                      AppTheme.dark,
         routerConfig:               AppRouter.router,

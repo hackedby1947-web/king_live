@@ -71,6 +71,38 @@ class ChatApi {
     return res as Map<String, dynamic>;
   }
 
+  // ── Voice message ────────────────────────────────────────────────────────
+
+  Future<DmMessage> sendVoice(
+      int conversationId, String voiceUrl, int durationSeconds) async {
+    final res = await _client.post(
+      '/dm/conversations/$conversationId/messages/voice',
+      data: {'voice_url': voiceUrl, 'duration': durationSeconds},
+    );
+    return DmMessage.fromJson(
+        (res as Map<String, dynamic>)['message'] as Map<String, dynamic>);
+  }
+
+  Future<String> uploadVoice(File file, int durationSeconds) async {
+    final res = await _client.post('/dm/voice-upload-url',
+        data: {'ext': 'm4a', 'duration': durationSeconds});
+    final uploadUrl = (res as Map<String, dynamic>)['upload_url'] as String;
+    final cdnUrl    = (res['cdn_url'] ?? res['file_url']) as String;
+
+    final dio = Dio();
+    await dio.put(
+      uploadUrl,
+      data:    file.openRead(),
+      options: Options(
+        headers: {
+          'Content-Length': await file.length(),
+          'Content-Type':   'audio/m4a',
+        },
+      ),
+    );
+    return cdnUrl;
+  }
+
   // ── Image upload ──────────────────────────────────────────────────────────
 
   Future<String> uploadImage(File file) async {

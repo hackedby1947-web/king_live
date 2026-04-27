@@ -1,17 +1,14 @@
+import 'package:dexo_live/core/models/live_room.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-//import 'package:king_live/features/reels/api/reel_api.dart';
+//import 'package:king_live/core/models/live_room.dart';
+
+import '../di/injection.dart';
 import '../../features/reels/api/reel_api.dart';
 import '../../features/reels/bloc/reel_bloc.dart';
 import '../../features/reels/screens/discover_screen.dart';
 import '../../features/reels/screens/profile_reels_screen.dart';
-import 'package:king_live/core/models/live_room.dart';
-//import 'package:king_live/features/reels/bloc/reel_bloc.dart';
-//import 'package:king_live/features/reels/screens/discover_screen.dart';
-//import 'package:king_live/features/reels/screens/profile_reels_screen.dart';
-
-import '../di/injection.dart';
 import '../../features/auth/bloc/auth_bloc.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/leaderboard/leaderboard_screen.dart';
@@ -45,20 +42,12 @@ class AppRouter {
     navigatorKey:    navigatorKey,
     initialLocation: '/',
     redirect: (context, state) {
-      // Let splash always run first
       if (state.matchedLocation == '/') return null;
-
-      // Handle deep links: kinglive://live/<roomId>
-      // go_router receives the path portion — if it starts with /live/
-      // and has no matched route, it means it came from a deep link
       final uri = state.uri;
       if (uri.scheme == 'kinglive' && uri.host == 'live') {
-        // kinglive://live/<roomId> → the roomId is the first path segment
-        final roomId = uri.pathSegments.isNotEmpty
-            ? uri.pathSegments.first : '';
+        final roomId = uri.pathSegments.isNotEmpty ? uri.pathSegments.first : '';
         if (roomId.isNotEmpty) return '/live/$roomId';
       }
-      // If navigating to auth but already logged in, go home
       if (state.matchedLocation == '/auth' ||
           state.matchedLocation == '/register') {
         try {
@@ -69,11 +58,7 @@ class AppRouter {
       return null;
     },
     routes: [
-
-      GoRoute(
-        path:    '/',
-        builder: (_, __) => const SplashScreen(),
-      ),
+      GoRoute(path: '/', builder: (_, __) => const SplashScreen()),
 
       GoRoute(
         path:    '/auth',
@@ -95,20 +80,13 @@ class AppRouter {
         path:    '/newsfeed',
         builder: (_, __) => const NewsfeedScreen(),
         routes: [
-          GoRoute(
-            path:    'create',
-            builder: (_, __) => const CreatePostScreen(),
-          ),
+          GoRoute(path: 'create', builder: (_, __) => const CreatePostScreen()),
         ],
       ),
-      GoRoute(
-        path:    '/leaderboard',
-        builder: (_, __) => const LeaderboardScreen(),
-      ),
-      GoRoute(
-        path:    '/notifications',
-        builder: (_, __) => const NotificationsScreen(),
-      ),
+
+      GoRoute(path: '/leaderboard',  builder: (_, __) => const LeaderboardScreen()),
+      GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
+
       GoRoute(
         path:    '/home',
         builder: (_, __) => BlocProvider(
@@ -137,6 +115,7 @@ class AppRouter {
           );
         },
       ),
+
       GoRoute(
         path: '/live/:roomId',
         builder: (_, state) {
@@ -144,9 +123,7 @@ class AppRouter {
           final isHost  = state.uri.queryParameters['host']    == 'true';
           final token   = state.uri.queryParameters['token'];
           final channel = state.uri.queryParameters['channel'];
-
           return BlocProvider(
-            // getIt<LiveRoomBloc>() creates a fresh AgoraService inside it
             create: (_) => getIt<LiveRoomBloc>(),
             child: LiveRoomScreen(
               roomId:           roomId,
@@ -179,6 +156,18 @@ class AppRouter {
         },
       ),
 
+      GoRoute(path: '/wallet', builder: (_, __) => const WalletScreen()),
+
+      GoRoute(path: '/discover', builder: (_, __) => const DiscoverScreen()),
+
+      GoRoute(
+        path: '/my-reels',
+        builder: (_, __) => BlocProvider(
+          create: (_) => ReelBloc(api: ReelApi(client: getIt())),
+          child: const ProfileReelsScreen(isMyProfile: true),
+        ),
+      ),
+
       GoRoute(
         path: '/messages',
         builder: (_, __) => BlocProvider(
@@ -201,22 +190,6 @@ class AppRouter {
             ),
           );
         },
-      ),
-
-      GoRoute(
-        path:    '/wallet',
-        builder: (_, __) => const WalletScreen(),
-      ),
-      GoRoute(
-        path: '/discover',
-        builder: (_, __) => const DiscoverScreen(),
-      ),
-      GoRoute(
-        path: '/my-reels',
-        builder: (_, __) => BlocProvider(
-          create: (_) => ReelBloc(api: ReelApi(client: getIt())),
-          child: const ProfileReelsScreen(isMyProfile: true),
-        ),
       ),
     ],
   );

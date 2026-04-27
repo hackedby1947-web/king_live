@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dexo_live/features/home/widgets/home_banner_slider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:king_live/features/home/widgets/home_banner_slider.dart';
+//import 'package:king_live/features/home/widgets/home_banner_slider.dart';
 //import 'widgets/home_banner_slider.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +14,7 @@ import '../../../core/models/live_room.dart';
 import '../bloc/home_bloc.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../notifications/bloc/notification_bloc.dart';
+import '../../chat/bloc/chat_bloc.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -91,7 +93,7 @@ class _HomeScreenState extends State<HomeScreen>
                 side: const BorderSide(color: Color(0xFF2D1B4E))),
             title: const Text('Exit App?',
                 style: TextStyle(color: Colors.white)),
-            content: const Text('Do you want to quit King Live?',
+            content: const Text('Do you want to quit Dexo Live?',
                 style: TextStyle(color: Colors.white60)),
             actions: [
               TextButton(
@@ -162,19 +164,26 @@ class _AppBar extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
-                  ShaderMask(
-                    shaderCallback: (b) => const LinearGradient(
-                      colors: [Color(0xFFFFD700), Color(0xFFFFA500)],
-                    ).createShader(b),
-                    child: const Text(
-                      '👑 KING LIVE',
-                      style: TextStyle(
-                        fontSize:    20,
-                        fontWeight:  FontWeight.w900,
-                        letterSpacing: 2,
-                        color:       Colors.white,
+                  Row(
+                    children: [
+                      Image.asset('assets/images/dexo_logo.png',
+                          width: 28, height: 28, fit: BoxFit.contain),
+                      const SizedBox(width: 8),
+                      ShaderMask(
+                        shaderCallback: (b) => const LinearGradient(
+                          colors: [Color(0xFFFFD700), Color(0xFFFFA500)],
+                        ).createShader(b),
+                        child: const Text(
+                          'DEXO LIVE',
+                          style: TextStyle(
+                            fontSize:    20,
+                            fontWeight:  FontWeight.w900,
+                            letterSpacing: 2,
+                            color:       Colors.white,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                   const Spacer(),
                   // Notification bell with badge
@@ -214,6 +223,10 @@ class _AppBar extends StatelessWidget {
                           ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.leaderboard_outlined, color: Colors.white70),
+                    onPressed: () => context.push('/leaderboard'),
                   ),
                   IconButton(
                     icon: const Icon(Icons.search, color: Colors.white70),
@@ -631,15 +644,21 @@ class _BottomNav extends StatelessWidget {
               onTap:    () {},
             ),
             _NavItem(
-              icon:  Icons.leaderboard_outlined,
-              label: 'Ranking',
-              onTap: () => context.push('/leaderboard'),
-            ),
-            const SizedBox(width: 64),
-            _NavItem(
               icon:  Icons.explore_outlined,
               label: 'Discover',
-              onTap: () => context.push('/newsfeed'),
+              onTap: () => context.push('/discover'),
+            ),
+            const SizedBox(width: 64),
+            BlocBuilder<ChatBloc, ChatState>(
+              builder: (ctx, chatState) => _NavItem(
+                icon:       Icons.chat_bubble_outline,
+                label:      'Chat',
+                badgeCount: chatState.unreadCount,
+                onTap: () {
+                  ctx.read<ChatBloc>().add(ClearUnreadEvent());
+                  ctx.push('/messages');
+                },
+              ),
             ),
             _NavItem(
               icon:  Icons.person_outline,
@@ -657,12 +676,14 @@ class _NavItem extends StatelessWidget {
   final IconData icon;
   final String   label;
   final bool     isActive;
+  final int      badgeCount;
   final VoidCallback onTap;
 
   const _NavItem({
     required this.icon,
     required this.label,
-    this.isActive = false,
+    this.isActive   = false,
+    this.badgeCount = 0,
     required this.onTap,
   });
 
@@ -676,20 +697,37 @@ class _NavItem extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              color: isActive
-                  ? const Color(0xFFFFD700)
-                  : Colors.white38,
-              size: 24,
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  icon,
+                  color: isActive ? const Color(0xFFFFD700) : Colors.white38,
+                  size: 24,
+                ),
+                if (badgeCount > 0)
+                  Positioned(
+                    right: -6, top: -4,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: const BoxDecoration(
+                          color: Color(0xFFE74C3C), shape: BoxShape.circle),
+                      constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                      child: Text(
+                        badgeCount > 99 ? '99+' : '$badgeCount',
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(
-                color: isActive
-                    ? const Color(0xFFFFD700)
-                    : Colors.white38,
+                color: isActive ? const Color(0xFFFFD700) : Colors.white38,
                 fontSize: 10,
               ),
             ),

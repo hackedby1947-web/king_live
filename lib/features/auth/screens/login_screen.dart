@@ -66,23 +66,31 @@ class _LoginScreenState extends State<LoginScreen>
                   child: Column(
                     children: [
                       const SizedBox(height: 60),
-                      ShaderMask(
-                        shaderCallback: (b) => const LinearGradient(
-                          colors: [Color(0xFFFFD700), Color(0xFFFFA500)],
-                        ).createShader(b),
-                        child: const Text(
-                          '👑 KING LIVE',
-                          style: TextStyle(
-                            fontSize:    36,
-                            fontWeight:  FontWeight.w900,
-                            letterSpacing: 4,
-                            color:       Colors.white,
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Image.asset('assets/images/dexo_logo.png',
+                              width: 44, height: 44, fit: BoxFit.contain),
+                          const SizedBox(width: 12),
+                          ShaderMask(
+                            shaderCallback: (b) => const LinearGradient(
+                              colors: [Color(0xFFFFD700), Color(0xFFFFA500)],
+                            ).createShader(b),
+                            child: const Text(
+                              'DEXO LIVE',
+                              style: TextStyle(
+                                fontSize:    32,
+                                fontWeight:  FontWeight.w900,
+                                letterSpacing: 3,
+                                color:       Colors.white,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'The Royal Live Experience',
+                        'Live. Connect. Dominate.',
                         style: TextStyle(
                           color:       Color(0xFF9B59B6),
                           fontSize:    14,

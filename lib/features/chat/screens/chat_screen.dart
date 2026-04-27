@@ -4,6 +4,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:flutter_sound/flutter_sound.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
 import '../../chat/api/chat_api.dart';
@@ -13,8 +17,6 @@ import '../../../../core/models/gift.dart';
 import '../../../core/services/realtime_service.dart';
 import '../models/dm_models.dart';
 
-/// Fully self-contained chat screen.
-/// Does NOT use ChatBloc at all — manages its own state internally.
 class ChatScreen extends StatefulWidget {
   final DmUser otherUser;
   const ChatScreen({super.key, required this.otherUser});
@@ -28,6 +30,8 @@ class _ChatScreenState extends State<ChatScreen> {
   final _scroll  = ScrollController();
   final _picker  = ImagePicker();
   final _api     = ChatApi(client: getIt());
+  final _recorder = FlutterSoundRecorder();
+  bool _recorderReady = false;
   StreamSubscription? _wsSub;
 
   int?             _convId;
@@ -35,6 +39,13 @@ class _ChatScreenState extends State<ChatScreen> {
   bool             _loading   = true;
   bool             _sending   = false;
   String?          _error;
+
+  // Voice recording state
+  bool    _isRecording    = false;
+  bool    _recordingReady = false;
+  String? _recordingPath;
+  int     _recordSeconds  = 0;
+  Timer?  _recordTimer;
 
   @override
   void initState() {
@@ -47,6 +58,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _wsSub?.cancel();
     _ctrl.dispose();
     _scroll.dispose();
+    if (_recorderReady) _recorder.closeRecorder();
+    _recordTimer?.cancel();
     super.dispose();
   }
 
@@ -136,6 +149,82 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  // ── Voice recording ──────────────────────────────────────────────────────
+
+  Future<void> _startRecording() async {
+    final status = await Permission.microphone.request();
+    if (!status.isGranted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Microphone permission denied'),
+        backgroundColor: Color(0xFFE74C3C),
+      ));
+      return;
+    }
+    if (!_recorderReady) {
+      await _recorder.openRecorder();
+      _recorderReady = true;
+    }
+    final dir  = await getTemporaryDirectory();
+    final path = '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.aac';
+    await _recorder.startRecorder(toFile: path, codec: Codec.aacADTS);
+    setState(() {
+      _isRecording    = true;
+      _recordingReady = false;
+      _recordingPath  = path;
+      _recordSeconds  = 0;
+    });
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _recordSeconds++);
+    });
+  }
+
+  Future<void> _stopRecording() async {
+    _recordTimer?.cancel();
+    await _recorder.stopRecorder();
+    setState(() {
+      _isRecording    = false;
+      _recordingReady = _recordSeconds >= 1; // min 1 second
+    });
+  }
+
+  void _cancelRecording() {
+    _recordTimer?.cancel();
+    _recorder.stopRecorder();
+    setState(() {
+      _isRecording    = false;
+      _recordingReady = false;
+      _recordingPath  = null;
+      _recordSeconds  = 0;
+    });
+  }
+
+  Future<void> _sendVoice() async {
+    if (_recordingPath == null || _convId == null) return;
+    final path     = _recordingPath!;
+    final duration = _recordSeconds;
+    setState(() {
+      _sending        = true;
+      _recordingReady = false;
+      _recordingPath  = null;
+      _recordSeconds  = 0;
+    });
+    try {
+      // rename to .aac for upload
+      final url = await _api.uploadVoice(File(path), duration);
+      final msg = await _api.sendVoice(_convId!, url, duration);
+      if (!mounted) return;
+      setState(() { _messages.add(msg); _sending = false; });
+      _scrollToBottom();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Voice failed: $e'),
+        backgroundColor: const Color(0xFFE74C3C),
+      ));
+    }
+  }
+
   void _showGiftPicker() {
     if (_convId == null) return;
     final convId = _convId!;
@@ -157,15 +246,17 @@ class _ChatScreenState extends State<ChatScreen> {
           } catch (e) {
             if (!mounted) return;
             setState(() => _sending = false);
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text('Gift failed: $e'),
-              backgroundColor: const Color(0xFFE74C3C),
-            ));
           }
         },
         receiverName: widget.otherUser.username,
       ),
     );
+  }
+
+  String _fmtDuration(int seconds) {
+    final m = seconds ~/ 60;
+    final s = seconds % 60;
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
   @override
@@ -243,6 +334,107 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildInputBar() {
+    // ── Recording active ──────────────────────────────────────────────────
+    if (_isRecording) {
+      return Container(
+        padding: EdgeInsets.only(
+            left: 12, right: 12, top: 8,
+            bottom: MediaQuery.of(context).padding.bottom + 8),
+        decoration: const BoxDecoration(
+          color: Color(0xFF1A0A2E),
+          border: Border(top: BorderSide(color: Colors.white12)),
+        ),
+        child: Row(children: [
+          // Cancel
+          GestureDetector(
+            onTap: _cancelRecording,
+            child: const Icon(Icons.delete_outline,
+                color: Color(0xFFE74C3C), size: 28),
+          ),
+          const SizedBox(width: 12),
+          // Waveform + timer
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF2D1B4E),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: const Color(0xFF9B59B6)),
+              ),
+              child: Row(children: [
+                const _PulsingDot(),
+                const SizedBox(width: 10),
+                Text(_fmtDuration(_recordSeconds),
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: 14,
+                        fontWeight: FontWeight.w600)),
+                const SizedBox(width: 10),
+                const Expanded(child: _WaveformAnimation()),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 12),
+          // Stop
+          GestureDetector(
+            onTap: _stopRecording,
+            child: Container(
+              width: 44, height: 44,
+              decoration: const BoxDecoration(
+                color: Color(0xFFE74C3C), shape: BoxShape.circle),
+              child: const Icon(Icons.stop, color: Colors.white, size: 22),
+            ),
+          ),
+        ]),
+      );
+    }
+
+    // ── Recording ready to send ───────────────────────────────────────────
+    if (_recordingReady) {
+      return Container(
+        padding: EdgeInsets.only(
+            left: 12, right: 12, top: 8,
+            bottom: MediaQuery.of(context).padding.bottom + 8),
+        decoration: const BoxDecoration(
+          color: Color(0xFF1A0A2E),
+          border: Border(top: BorderSide(color: Colors.white12)),
+        ),
+        child: Row(children: [
+          // Discard
+          GestureDetector(
+            onTap: _cancelRecording,
+            child: const Icon(Icons.delete_outline,
+                color: Colors.white38, size: 26),
+          ),
+          const SizedBox(width: 12),
+          // Preview player
+          Expanded(
+            child: _VoicePreviewPlayer(
+              path: _recordingPath!,
+              duration: _recordSeconds,
+            ),
+          ),
+          const SizedBox(width: 12),
+          // Send
+          GestureDetector(
+            onTap: _sending ? null : _sendVoice,
+            child: Container(
+              width: 44, height: 44,
+              decoration: BoxDecoration(
+                color: _sending ? Colors.white12 : const Color(0xFF9B59B6),
+                shape: BoxShape.circle,
+              ),
+              child: _sending
+                  ? const Padding(padding: EdgeInsets.all(10),
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2))
+                  : const Icon(Icons.send, color: Colors.white, size: 20),
+            ),
+          ),
+        ]),
+      );
+    }
+
+    // ── Normal input ──────────────────────────────────────────────────────
     return Container(
       padding: EdgeInsets.only(
           left: 12, right: 12, top: 8,
@@ -270,30 +462,41 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFF2D1B4E),
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: TextField(
-              controller: _ctrl,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-              maxLines: 5, minLines: 1,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (_) => _sendText(),
-              decoration: const InputDecoration(
-                hintText: 'Message...',
-                hintStyle: TextStyle(color: Colors.white38, fontSize: 14),
-                border: InputBorder.none, isDense: true,
-                contentPadding: EdgeInsets.zero,
+          child: TextField(
+            controller: _ctrl,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            maxLines: 5, minLines: 1,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (_) => _sendText(),
+            decoration: InputDecoration(
+              hintText: 'Message...',
+              hintStyle: const TextStyle(color: Colors.white38, fontSize: 14),
+              filled:    true,
+              fillColor: const Color(0xFF2D1B4E),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(24),
+                borderSide: BorderSide.none,
               ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(24),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(24),
+                borderSide: BorderSide.none,
+              ),
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16, vertical: 10),
             ),
           ),
         ),
         const SizedBox(width: 8),
+        // Mic or Send button
         GestureDetector(
-          onTap: _sending ? null : _sendText,
+          onTap: _ctrl.text.trim().isEmpty
+              ? _startRecording
+              : (_sending ? null : _sendText),
           child: Container(
             width: 40, height: 40,
             decoration: BoxDecoration(
@@ -304,7 +507,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 ? const Padding(padding: EdgeInsets.all(10),
                     child: CircularProgressIndicator(
                         color: Colors.white, strokeWidth: 2))
-                : const Icon(Icons.send, color: Colors.white, size: 18),
+                : Icon(
+                    _ctrl.text.trim().isEmpty ? Icons.mic : Icons.send,
+                    color: Colors.white, size: 20),
           ),
         ),
       ]),
@@ -343,14 +548,17 @@ class _MessageBubble extends StatelessWidget {
             ),
             const SizedBox(width: 6),
           ],
-          if (msg.isGift)       _GiftBubble(msg: msg, isMine: isMine)
-          else if (msg.isImage) _ImageBubble(msg: msg, isMine: isMine)
-          else                  _TextBubble(msg: msg, isMine: isMine),
+          if (msg.isGift)        _GiftBubble(msg: msg, isMine: isMine)
+          else if (msg.isImage)  _ImageBubble(msg: msg, isMine: isMine)
+          else if (msg.isVoice)  _VoiceBubble(msg: msg, isMine: isMine)
+          else                   _TextBubble(msg: msg, isMine: isMine),
         ],
       ),
     );
   }
 }
+
+// ── Text Bubble ───────────────────────────────────────────────────────────────
 
 class _TextBubble extends StatelessWidget {
   final DmMessage msg;
@@ -365,14 +573,11 @@ class _TextBubble extends StatelessWidget {
       children: [
         ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: MediaQuery.of(context).size.width * 0.72,
-          ),
+              maxWidth: MediaQuery.of(context).size.width * 0.72),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: isMine
-                  ? const Color(0xFF9B59B6)
-                  : const Color(0xFF2D1B4E),
+              color: isMine ? const Color(0xFF9B59B6) : const Color(0xFF2D1B4E),
               borderRadius: BorderRadius.only(
                 topLeft:     const Radius.circular(16),
                 topRight:    const Radius.circular(16),
@@ -380,12 +585,10 @@ class _TextBubble extends StatelessWidget {
                 bottomRight: Radius.circular(isMine ? 4 : 16),
               ),
             ),
-            child: Text(
-              msg.body ?? '',
-              style: const TextStyle(
-                  color: Colors.white, fontSize: 14, height: 1.4),
-              softWrap: true,
-            ),
+            child: Text(msg.body ?? '',
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 14, height: 1.4),
+                softWrap: true),
           ),
         ),
         const SizedBox(height: 2),
@@ -395,6 +598,8 @@ class _TextBubble extends StatelessWidget {
     );
   }
 }
+
+// ── Image Bubble ──────────────────────────────────────────────────────────────
 
 class _ImageBubble extends StatelessWidget {
   final DmMessage msg; final bool isMine;
@@ -422,6 +627,163 @@ class _ImageBubble extends StatelessWidget {
     ],
   );
 }
+
+// ── Voice Bubble ──────────────────────────────────────────────────────────────
+
+class _VoiceBubble extends StatefulWidget {
+  final DmMessage msg;
+  final bool isMine;
+  const _VoiceBubble({required this.msg, required this.isMine});
+
+  @override
+  State<_VoiceBubble> createState() => _VoiceBubbleState();
+}
+
+class _VoiceBubbleState extends State<_VoiceBubble> {
+  final _player    = AudioPlayer();
+  bool  _playing   = false;
+  bool  _loading   = false;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  StreamSubscription? _posSub;
+  StreamSubscription? _durSub;
+  StreamSubscription? _playSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _posSub  = _player.positionStream.listen((p) {
+      if (mounted) setState(() => _position = p);
+    });
+    _durSub  = _player.durationStream.listen((d) {
+      if (d != null && mounted) setState(() => _duration = d);
+    });
+    _playSub = _player.playerStateStream.listen((s) {
+      if (mounted) {
+        setState(() => _playing = s.playing);
+        if (s.processingState == ProcessingState.completed) {
+          _player.seek(Duration.zero);
+          setState(() { _playing = false; _position = Duration.zero; });
+        }
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _posSub?.cancel();
+    _durSub?.cancel();
+    _playSub?.cancel();
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _togglePlay() async {
+    if (_playing) {
+      await _player.pause();
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      if (_player.processingState == ProcessingState.idle) {
+        await _player.setUrl(widget.msg.body ?? '');
+      }
+      await _player.play();
+    } catch (_) {}
+    setState(() => _loading = false);
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalSecs = widget.msg.voiceDuration ?? _duration.inSeconds;
+    final progress  = _duration.inMilliseconds > 0
+        ? _position.inMilliseconds / _duration.inMilliseconds
+        : 0.0;
+
+    return Column(
+      crossAxisAlignment: widget.isMine
+          ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 220,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: widget.isMine
+                ? const Color(0xFF9B59B6)
+                : const Color(0xFF2D1B4E),
+            borderRadius: BorderRadius.only(
+              topLeft:     const Radius.circular(16),
+              topRight:    const Radius.circular(16),
+              bottomLeft:  Radius.circular(widget.isMine ? 16 : 4),
+              bottomRight: Radius.circular(widget.isMine ? 4 : 16),
+            ),
+          ),
+          child: Row(children: [
+            // Play/Pause button
+            GestureDetector(
+              onTap: _togglePlay,
+              child: Container(
+                width: 36, height: 36,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  shape: BoxShape.circle,
+                ),
+                child: _loading
+                    ? const Padding(padding: EdgeInsets.all(8),
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2))
+                    : Icon(
+                        _playing ? Icons.pause : Icons.play_arrow,
+                        color: Colors.white, size: 20),
+              ),
+            ),
+            const SizedBox(width: 10),
+            // Waveform + progress
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Progress bar
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      value: progress.clamp(0.0, 1.0),
+                      backgroundColor: Colors.white24,
+                      valueColor: const AlwaysStoppedAnimation(Colors.white),
+                      minHeight: 3,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  // Time
+                  Text(
+                    _playing
+                        ? '${_fmt(_position)} / ${_fmt(_duration)}'
+                        : _fmt(Duration(seconds: totalSecs)),
+                    style: const TextStyle(
+                        color: Colors.white70, fontSize: 10),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Icon(Icons.mic, color: Colors.white54, size: 14),
+          ]),
+        ),
+        const SizedBox(height: 2),
+        Text(timeago.format(widget.msg.createdAt, locale: 'en_short'),
+            style: const TextStyle(color: Colors.white38, fontSize: 10)),
+      ],
+    );
+  }
+}
+
+// ── Gift Bubble ───────────────────────────────────────────────────────────────
 
 class _GiftBubble extends StatelessWidget {
   final DmMessage msg; final bool isMine;
@@ -469,6 +831,178 @@ class _GiftBubble extends StatelessWidget {
   }
 }
 
+// ── Voice Preview Player (before sending) ─────────────────────────────────────
+
+class _VoicePreviewPlayer extends StatefulWidget {
+  final String path;
+  final int    duration;
+  const _VoicePreviewPlayer({required this.path, required this.duration});
+
+  @override
+  State<_VoicePreviewPlayer> createState() => _VoicePreviewPlayerState();
+}
+
+class _VoicePreviewPlayerState extends State<_VoicePreviewPlayer> {
+  final _player = AudioPlayer();
+  bool _playing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _player.playerStateStream.listen((s) {
+      if (mounted) {
+        setState(() => _playing = s.playing);
+        if (s.processingState == ProcessingState.completed) {
+          _player.seek(Duration.zero);
+          setState(() => _playing = false);
+        }
+      }
+    });
+  }
+
+  @override
+  void dispose() { _player.dispose(); super.dispose(); }
+
+  Future<void> _toggle() async {
+    if (_playing) {
+      await _player.pause();
+    } else {
+      if (_player.processingState == ProcessingState.idle) {
+        await _player.setFilePath(widget.path);
+      }
+      await _player.play();
+    }
+  }
+
+  String _fmt(int s) =>
+      '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    decoration: BoxDecoration(
+      color: const Color(0xFF2D1B4E),
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: const Color(0xFF9B59B6)),
+    ),
+    child: Row(children: [
+      GestureDetector(
+        onTap: _toggle,
+        child: Icon(
+          _playing ? Icons.pause : Icons.play_arrow,
+          color: Colors.white, size: 22),
+      ),
+      const SizedBox(width: 10),
+      const Icon(Icons.mic, color: Color(0xFF9B59B6), size: 14),
+      const SizedBox(width: 6),
+      Text(_fmt(widget.duration),
+          style: const TextStyle(color: Colors.white70, fontSize: 13)),
+    ]),
+  );
+}
+
+// ── Pulsing Dot (recording indicator) ────────────────────────────────────────
+
+class _PulsingDot extends StatefulWidget {
+  const _PulsingDot();
+  @override
+  State<_PulsingDot> createState() => _PulsingDotState();
+}
+
+class _PulsingDotState extends State<_PulsingDot>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+  late Animation<double>   _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this,
+        duration: const Duration(milliseconds: 600))
+      ..repeat(reverse: true);
+    _anim = Tween<double>(begin: 0.4, end: 1.0).animate(_ctrl);
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: _anim,
+    child: Container(
+      width: 10, height: 10,
+      decoration: const BoxDecoration(
+          color: Color(0xFFE74C3C), shape: BoxShape.circle),
+    ),
+  );
+}
+
+// ── Waveform Animation ────────────────────────────────────────────────────────
+
+class _WaveformAnimation extends StatefulWidget {
+  const _WaveformAnimation();
+  @override
+  State<_WaveformAnimation> createState() => _WaveformAnimationState();
+}
+
+class _WaveformAnimationState extends State<_WaveformAnimation>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this,
+        duration: const Duration(milliseconds: 800))
+      ..repeat();
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _ctrl,
+    builder: (_, __) => CustomPaint(
+      size: const Size(double.infinity, 24),
+      painter: _WaveformPainter(_ctrl.value),
+    ),
+  );
+}
+
+class _WaveformPainter extends CustomPainter {
+  final double t;
+  _WaveformPainter(this.t);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFF9B59B6)
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+
+    const bars  = 20;
+    final gap   = size.width / bars;
+    final heights = [0.3, 0.6, 1.0, 0.7, 0.4, 0.8, 0.5, 0.9, 0.3, 0.7,
+                     0.6, 1.0, 0.4, 0.8, 0.5, 0.3, 0.9, 0.6, 0.7, 0.4];
+
+    for (var i = 0; i < bars; i++) {
+      final phase  = (t + i / bars) % 1.0;
+      final height = size.height * heights[i] *
+          (0.5 + 0.5 * (1 + (phase * 2 * 3.14159).truncateToDouble() % 1));
+      final x = gap * i + gap / 2;
+      canvas.drawLine(
+        Offset(x, size.height / 2 - height / 2),
+        Offset(x, size.height / 2 + height / 2),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WaveformPainter old) => old.t != t;
+}
+
 // ── Gift Picker ───────────────────────────────────────────────────────────────
 
 class _GiftPickerSheet extends StatefulWidget {
@@ -488,10 +1022,7 @@ class _GiftPickerSheetState extends State<_GiftPickerSheet> {
   String?    _error;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
-  }
+  void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
     try {

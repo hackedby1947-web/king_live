@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../auth/bloc/auth_bloc.dart';
+import '../chat/bloc/chat_bloc.dart';
 import '../../core/services/app_version_service.dart';
 import '../../core/di/injection.dart';
 
@@ -102,6 +103,10 @@ class _SplashScreenState extends State<SplashScreen>
     if (!mounted) return;
     final state = authBloc.state;
     if (state is AuthAuthenticated) {
+      // Fetch unread count on login so badge is correct from the start
+      try {
+        context.read<ChatBloc>().add(FetchUnreadCountEvent());
+      } catch (_) {}
       context.go('/home');
     } else {
       context.go('/auth');
@@ -160,7 +165,12 @@ class _SplashScreenState extends State<SplashScreen>
                                   ],
                                 ),
                               ),
-                              const _CrownIcon(size: 140),
+                              Image.asset(
+                                'assets/images/dexo_logo.png',
+                                width: 240,
+                                height: 192,
+                                fit: BoxFit.contain,
+                              ),
                             ],
                           ),
                         ),
@@ -185,7 +195,7 @@ class _SplashScreenState extends State<SplashScreen>
                               ],
                             ).createShader(b),
                             child: const Text(
-                              'KING',
+                              'DEXO',
                               style: TextStyle(
                                 fontFamily:  'Georgia',
                                 fontSize:    64,

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../api/chat_api.dart';
 import '../models/dm_models.dart';
+import '../../../core/services/realtime_service.dart';
 
 // ── Events ────────────────────────────────────────────────────────────────────
 
@@ -46,6 +48,9 @@ class MessageReceivedEvent extends ChatEvent {
   MessageReceivedEvent(this.message);
 }
 
+class ClearUnreadEvent extends ChatEvent {}
+class FetchUnreadCountEvent extends ChatEvent {}
+
 // ── State ─────────────────────────────────────────────────────────────────────
 
 class ChatState {
@@ -60,18 +65,20 @@ class ChatState {
   final bool             hasMoreMessages;
   final String?          msgsError;
   final bool             sending;
+  final int              unreadCount;
 
   const ChatState({
-    this.conversations  = const [],
-    this.convsLoading   = false,
+    this.conversations   = const [],
+    this.convsLoading    = false,
     this.convsError,
     this.activeConvId,
     this.activeOtherUser,
-    this.messages       = const [],
-    this.msgsLoading    = false,
+    this.messages        = const [],
+    this.msgsLoading     = false,
     this.hasMoreMessages = true,
     this.msgsError,
-    this.sending        = false,
+    this.sending         = false,
+    this.unreadCount     = 0,
   });
 
   ChatState copyWith({
@@ -85,6 +92,7 @@ class ChatState {
     bool?                 hasMoreMessages,
     String?               msgsError,
     bool?                 sending,
+    int?                  unreadCount,
   }) =>
       ChatState(
         conversations:   conversations   ?? this.conversations,
@@ -97,16 +105,20 @@ class ChatState {
         hasMoreMessages: hasMoreMessages ?? this.hasMoreMessages,
         msgsError:       msgsError,
         sending:         sending         ?? this.sending,
+        unreadCount:     unreadCount     ?? this.unreadCount,
       );
 }
 
 // ── BLoC ──────────────────────────────────────────────────────────────────────
 
 class ChatBloc extends Bloc<ChatEvent, ChatState> {
-  final ChatApi _api;
+  final ChatApi         _api;
+  final RealtimeService _realtime;
+  StreamSubscription?   _wsSub;
 
-  ChatBloc({required ChatApi api})
-      : _api = api,
+  ChatBloc({required ChatApi api, required RealtimeService realtime})
+      : _api      = api,
+        _realtime = realtime,
         super(const ChatState()) {
     on<LoadConversationsEvent>(_onLoadConversations);
     on<OpenConversationEvent>(_onOpenConversation);
@@ -115,6 +127,39 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     on<SendImageEvent>(_onSendImage);
     on<SendGiftEvent>(_onSendGift);
     on<MessageReceivedEvent>(_onMessageReceived);
+    on<ClearUnreadEvent>((_, emit) => emit(state.copyWith(unreadCount: 0)));
+    on<FetchUnreadCountEvent>(_onFetchUnread);
+    _listenWs();
+  }
+
+  void _listenWs() {
+    _wsSub = _realtime.events.listen((ev) {
+      if (ev.type == 'dm.message') {
+        try {
+          final msg = DmMessage.fromJson(
+              ev.data['message'] as Map<String, dynamic>);
+          // Only increment badge if this conversation is not currently open
+          if (msg.conversationId != state.activeConvId) {
+            emit(state.copyWith(unreadCount: state.unreadCount + 1));
+          }
+          add(MessageReceivedEvent(msg));
+        } catch (_) {}
+      }
+    });
+  }
+
+  Future<void> _onFetchUnread(
+      FetchUnreadCountEvent e, Emitter<ChatState> emit) async {
+    try {
+      final count = await _api.getUnreadCount();
+      emit(state.copyWith(unreadCount: count));
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> close() {
+    _wsSub?.cancel();
+    return super.close();
   }
 
   Future<void> _onLoadConversations(
@@ -195,9 +240,8 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
   Future<void> _onSendImage(SendImageEvent e, Emitter<ChatState> emit) async {
     emit(state.copyWith(sending: true));
     try {
-      final file   = await _api.uploadImage(
-          await _resolveFile(e.filePath));
-      final msg    = await _api.sendImage(e.conversationId, file);
+      final file = await _api.uploadImage(await _resolveFile(e.filePath));
+      final msg  = await _api.sendImage(e.conversationId, file);
       emit(state.copyWith(
         messages: [...state.messages, msg],
         sending:  false,
@@ -250,7 +294,6 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
         updatedAt:   msg.createdAt,
       );
     }).toList();
-    // Move updated conv to top
     convs.sort((a, b) =>
         (b.updatedAt ?? DateTime(0)).compareTo(a.updatedAt ?? DateTime(0)));
     emit(state.copyWith(conversations: convs));

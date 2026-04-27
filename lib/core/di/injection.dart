@@ -107,7 +107,10 @@ Future<void> configureDependencies() async {
   );
 
   getIt.registerFactory<ChatBloc>(
-    () => ChatBloc(api: getIt<ChatApi>()),
+    () => ChatBloc(
+      api:      getIt<ChatApi>(),
+      realtime: getIt<RealtimeService>(),
+    ),
   );
 
   // Note: RealtimeService.connect() is called by AuthBloc after login,

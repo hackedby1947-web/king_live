@@ -24,8 +24,8 @@ class DmUser {
 // ── DmLastMessage ─────────────────────────────────────────────────────────────
 
 class DmLastMessage {
-  final String  type;       // text | image | gift
-  final String  body;       // preview text
+  final String  type;       // text | image | gift | voice
+  final String  body;
   final int     senderId;
   final DateTime createdAt;
 
@@ -101,13 +101,14 @@ class DmMessage {
   final int      id;
   final int      conversationId;
   final int      senderId;
-  final String   type;       // text | image | gift
+  final String   type;       // text | image | gift | voice
   final String?  body;
   final DmGift?  gift;
   final int      giftQuantity;
   final int      diamondValue;
   final bool     isRead;
   final DateTime createdAt;
+  final int?     voiceDuration; // seconds, for voice messages
 
   const DmMessage({
     required this.id,
@@ -120,11 +121,13 @@ class DmMessage {
     required this.diamondValue,
     required this.isRead,
     required this.createdAt,
+    this.voiceDuration,
   });
 
   bool get isText  => type == 'text';
   bool get isImage => type == 'image';
   bool get isGift  => type == 'gift';
+  bool get isVoice => type == 'voice';
 
   factory DmMessage.fromJson(Map<String, dynamic> j) => DmMessage(
     id:             j['id']              as int,
@@ -139,5 +142,6 @@ class DmMessage {
     diamondValue:   j['diamond_value']   as int? ?? 0,
     isRead:         j['is_read']         as bool? ?? false,
     createdAt: DateTime.tryParse(j['created_at'] as String? ?? '') ?? DateTime.now(),
+    voiceDuration:  j['voice_duration']  as int?,
   );
 }

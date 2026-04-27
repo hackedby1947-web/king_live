@@ -1,18 +1,25 @@
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dexo_live/core/api/auth_api.dart';
+import 'package:dexo_live/core/di/injection.dart';
+import 'package:dexo_live/core/models/app_user.dart';
+import 'package:dexo_live/features/profile/widgets/followers_sheet.dart';
+import 'package:dexo_live/features/reels/api/reel_api.dart';
+import 'package:dexo_live/features/reels/bloc/reel_bloc.dart';
+import 'package:dexo_live/features/reels/screens/profile_reels_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:king_live/core/api/auth_api.dart';
-import 'package:king_live/core/di/injection.dart';
-import 'package:king_live/core/models/app_user.dart';
-import 'package:king_live/features/profile/widgets/followers_sheet.dart';
-import 'package:king_live/features/reels/screens/profile_reels_screen.dart';
-import 'package:king_live/features/reels/bloc/reel_bloc.dart';
-import 'package:king_live/features/reels/api/reel_api.dart';
+//import 'package:king_live/core/api/auth_api.dart';
+//import 'package:king_live/core/di/injection.dart';
+//import 'package:king_live/core/models/app_user.dart';
+//import 'package:king_live/features/profile/widgets/followers_sheet.dart';
+//import 'package:king_live/features/reels/screens/profile_reels_screen.dart';
+//import 'package:king_live/features/reels/bloc/reel_bloc.dart';
+//import 'package:king_live/features/reels/api/reel_api.dart';
 
 import '../bloc/profile_bloc.dart';
 import '../../auth/bloc/auth_bloc.dart';

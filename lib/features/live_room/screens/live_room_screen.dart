@@ -604,10 +604,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                 : null,
             onShare: () {
               final roomId = state.roomId;
-              final title  = state.host?['display_name'] as String? ?? 'King Live';
+              final title  = state.host?['display_name'] as String? ?? 'Dexo Live';
               Share.share(
                 '🔴 ${title} is live! Join the stream:\nhttps://luxliveapi.nebulaqueststudios.com/live/${roomId}',
-                subject: 'Watch $title on King Live',
+                subject: 'Watch $title on Dexo Live',
               );
             },
             onToggleMute:   () =>
