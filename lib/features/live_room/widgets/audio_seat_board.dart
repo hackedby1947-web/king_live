@@ -237,7 +237,14 @@ class _SeatTile extends StatelessWidget {
                   ),
                 ),
 
-              // Speaking ring
+              // Equalizer speaking indicator
+              if (isOccupied && seat.isSpeaking && !seat.isMuted)
+                Positioned(
+                  top: -18,
+                  left: 0, right: 0,
+                  child: Center(child: _EqualizerBars()),
+                ),
+              // Pulse ring
               if (isOccupied && seat.isSpeaking && !seat.isMuted)
                 Positioned.fill(child: _PulseRing()),
             ],
@@ -409,7 +416,7 @@ class _PulseRingState extends State<_PulseRing>
     _ctrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 800))
       ..repeat(reverse: true);
-    _scale = Tween<double>(begin: 1.0, end: 1.15)
+    _scale = Tween<double>(begin: 1.0, end: 1.12)
         .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
   }
 
@@ -425,9 +432,70 @@ class _PulseRingState extends State<_PulseRing>
             decoration: BoxDecoration(
               shape:  BoxShape.circle,
               border: Border.all(
-                  color: const Color(0xFF27AE60).withOpacity(0.6), width: 2),
+                  color: const Color(0xFF27AE60).withOpacity(0.7), width: 2.5),
             ),
           ),
         ),
       );
+}
+
+// ── Equalizer bars ────────────────────────────────────────────────────────────
+
+class _EqualizerBars extends StatefulWidget {
+  @override
+  State<_EqualizerBars> createState() => _EqualizerBarsState();
+}
+
+class _EqualizerBarsState extends State<_EqualizerBars>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+
+  // Different speeds per bar for natural look
+  static const _speeds  = [0.6, 1.0, 0.75, 0.9, 0.65];
+  static const _offsets = [0.0, 0.3, 0.6, 0.15, 0.45];
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 600))
+      ..repeat();
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _ctrl,
+    builder: (_, __) {
+      return SizedBox(
+        width: 28,
+        height: 14,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: List.generate(5, (i) {
+            final phase  = (_ctrl.value * _speeds[i] + _offsets[i]) % 1.0;
+            final height = 4.0 + 10.0 * (0.5 + 0.5 * _sineApprox(phase));
+            return Container(
+              width:  3,
+              height: height,
+              decoration: BoxDecoration(
+                color: const Color(0xFF27AE60),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            );
+          }),
+        ),
+      );
+    },
+  );
+
+  // Simple sine approximation without dart:math
+  double _sineApprox(double t) {
+    // t in 0..1 representing full cycle
+    final x = t * 2 - 1; // -1 to 1
+    return x * (1.0 - x * x / 3.0); // cubic approximation of sin
+  }
 }
