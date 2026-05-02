@@ -14,11 +14,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "270869678243-ash1h40fk0lihkcga7j38idn2pmek3sc.apps.googleusercontent.com",
+          "client_id": "270869678243-f5ui92dlfnnkq2c2480r4hi6gbdqkh4c.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.example.kinglive",
-            "certificate_hash": "3db90fcc1c36c41df56a3e505d89920896852e58"
+            "certificate_hash": "5fc8c973a7fdf92b63a461c0141746f9c39da473"
           }
         },
         {

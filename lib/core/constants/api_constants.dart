@@ -13,7 +13,7 @@ class ApiConstants {
 
   static const String agoraAppId = String.fromEnvironment(
     'AGORA_APP_ID',
-    defaultValue: '619bc8a499a649de8148024c228b1db0',
+    defaultValue: '',
   );
 
   static const String cdnUrl = String.fromEnvironment(

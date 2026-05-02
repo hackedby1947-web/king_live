@@ -206,6 +206,15 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       _agora.onUserJoined       = (u) => add(AgoraRemoteUserJoinedEvent(u));
       _agora.onUserOffline      = (u) => add(AgoraRemoteUserLeftEvent(u));
       _agora.onRemoteVideoMuted = (uid, muted) => add(AgoraRemoteVideoMutedEvent(uid, muted));
+      _agora.onError            = (msg) {
+        debugPrint('[LiveRoomBloc] Agora error: $msg');
+        if (!isClosed) {
+          add(RealtimeEventReceived(RealtimeEvent(
+            type: 'agora.error',
+            data: {'message': msg},
+          )));
+        }
+      };
       _agora.onUserSpeaking = (uid) {
         final seats = List<RoomSeat>.from(state.seats);
         for (var i = 0; i < seats.length; i++) {
@@ -231,12 +240,17 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       };
 
       if (token != null && channel != null) {
+        debugPrint('[LiveRoomBloc] 🔑 Token: $token');
+        debugPrint('[LiveRoomBloc] 📡 Channel: $channel');
+        debugPrint('[LiveRoomBloc] 👤 UID: $uid  isHost: ${e.isHost}');
         await _agora.joinChannel(
           token:     token,
           channelId: channel,
           uid:       uid,
           isHost:    e.isHost,
         );
+      } else {
+        debugPrint('[LiveRoomBloc] ❌ Cannot join — token=$token channel=$channel');
       }
     } catch (err) {
       // FIX 1: If room is ended/not found → show stream ended screen
@@ -654,6 +668,12 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       case 'call.full':
         emit(state.copyWith(callRequestPending: false, callFeedback: 'full'));
 
+      case 'agora.error':
+        final errMsg = ev.data['message'] as String? ?? 'Stream connection failed';
+        debugPrint('[LiveRoomBloc] agora.error: $errMsg');
+        // Show stream ended so user isn't stuck on connecting forever
+        emit(state.copyWith(streamEnded: true));
+
       case 'room.bg_change':
         emit(state.copyWith(currentBgUrl: ev.data['bg_url'] as String?));
 
@@ -671,7 +691,19 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       case 'room.state':
         final vc      = ev.data['viewer_count'] as int?;
         final rawChat = ev.data['recent_chat']  as List?;
-        final rawSeats = ev.data['seats'] as Map?;
+
+        // seats can arrive as Map (old WS format: {index: jsonString})
+        // OR as Map of parsed objects (new WS format: {index: {user_id:...}})
+        // Normalise to Map regardless
+        final seatsRaw = ev.data['seats'];
+        Map? rawSeats;
+        if (seatsRaw is Map) {
+          rawSeats = seatsRaw;
+        } else if (seatsRaw is List) {
+          // Convert list to index-keyed map
+          rawSeats = { for (var i = 0; i < seatsRaw.length; i++) '$i': seatsRaw[i] };
+        }
+
         List<RoomSeat> updatedSeats = List<RoomSeat>.from(state.seats);
 
         if (rawSeats != null && rawSeats.isNotEmpty && updatedSeats.isEmpty) {

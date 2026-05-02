@@ -5,6 +5,7 @@ import 'package:app_links/app_links.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/di/injection.dart';
+import 'core/services/app_config_service.dart';
 import 'core/services/realtime_service.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
@@ -28,6 +29,8 @@ void main() async {
   ));
 
   await configureDependencies();
+  // Fetch live config (Agora App ID etc.) from server — non-blocking fallback on failure
+  await AppConfigService.init(getIt());
 
   runApp(const KingLiveApp());
 

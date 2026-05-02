@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../constants/api_constants.dart';
+import '../services/app_config_service.dart';
 
 class AgoraService {
   RtcEngine? _engine;
-  bool _initialized = false;
+  bool   _initialized = false;
+  String _initializedAppId = '';
   bool _inChannel   = false;
 
   ValueChanged<int>?    onUserJoined;
@@ -23,7 +25,16 @@ class AgoraService {
   // ───────────────── INIT ─────────────────
 
   Future<void> initialize({required bool isVideo}) async {
-    if (_initialized) return;
+    // If already initialized with same App ID — skip
+    final currentAppId = AppConfigService.instance?.agoraAppId ?? ApiConstants.agoraAppId;
+    if (_initialized && _engine != null && _initializedAppId == currentAppId) return;
+    // App ID changed or first init — dispose old engine first
+    if (_initialized && _engine != null) {
+      await _engine!.leaveChannel();
+      await _engine!.release();
+      _engine = null;
+      _initialized = false;
+    }
 
     if (isVideo) {
       final statuses = await [
@@ -46,7 +57,11 @@ class AgoraService {
 
     await _engine!.initialize(
       RtcEngineContext(
-        appId: ApiConstants.agoraAppId,
+        appId: () {
+          final id = AppConfigService.instance?.agoraAppId ?? ApiConstants.agoraAppId;
+          debugPrint('[AgoraService] 🎙️ Initializing with App ID: $id');
+          return id;
+        }(),
         channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
         logConfig: const LogConfig(level: LogLevel.logLevelWarn),
       ),
@@ -104,12 +119,20 @@ class AgoraService {
 },
 
         onError: (err, msg) {
-          debugPrint('[Agora] Error: $err — $msg');
+          debugPrint('[Agora] ❌ Error code=$err — $msg');
           onError?.call(msg);
         },
 
         onTokenPrivilegeWillExpire: (connection, token) {
-          debugPrint('[Agora] Token will expire');
+          debugPrint('[Agora] ⚠️ Token will expire');
+        },
+
+        onConnectionStateChanged: (connection, state, reason) {
+          debugPrint('[Agora] 🔌 Connection state=$state reason=$reason');
+        },
+
+        onRequestToken: (connection) {
+          debugPrint('[Agora] 🔑 Token expired — need refresh');
         },
 
       ),
@@ -148,8 +171,9 @@ class AgoraService {
     );
 
     _initialized = true;
+    _initializedAppId = currentAppId;
 
-    debugPrint('[Agora] Initialized. isVideo=$isVideo');
+    debugPrint('[Agora] Initialized. isVideo=$isVideo appId=${currentAppId.substring(0, 8)}...');
   }
 
   // ───────────────── JOIN CHANNEL ─────────────────
