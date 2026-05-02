@@ -77,7 +77,7 @@ class _LoginScreenState extends State<LoginScreen>
                               colors: [Color(0xFFFFD700), Color(0xFFFFA500)],
                             ).createShader(b),
                             child: const Text(
-                              'DEXO LIVE',
+                              'KING LIVE PRO',
                               style: TextStyle(
                                 fontSize:    32,
                                 fontWeight:  FontWeight.w900,

@@ -195,10 +195,10 @@ class _SplashScreenState extends State<SplashScreen>
                               ],
                             ).createShader(b),
                             child: const Text(
-                              'DEXO',
+                              'KING LIVE PRO',
                               style: TextStyle(
                                 fontFamily:  'Georgia',
-                                fontSize:    64,
+                                fontSize:    32,
                                 fontWeight:  FontWeight.w900,
                                 letterSpacing: 12,
                                 color:       Colors.white,

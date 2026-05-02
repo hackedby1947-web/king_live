@@ -67,7 +67,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      'Join the Dexo Live community',
+                      'Join the King Live Pro community',
                       style: TextStyle(
                         color:   Color(0xFF9B59B6),
                         fontSize: 14,

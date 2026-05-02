@@ -119,7 +119,7 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
         ),
       ],
       child: MaterialApp.router(
-        title:                      'Dexo Live',
+        title:                      'King Live Pro',
         debugShowCheckedModeBanner: false,
         theme:                      AppTheme.dark,
         routerConfig:               AppRouter.router,

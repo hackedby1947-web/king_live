@@ -93,7 +93,7 @@ class _HomeScreenState extends State<HomeScreen>
                 side: const BorderSide(color: Color(0xFF2D1B4E))),
             title: const Text('Exit App?',
                 style: TextStyle(color: Colors.white)),
-            content: const Text('Do you want to quit Dexo Live?',
+            content: const Text('Do you want to quit King Live Pro?',
                 style: TextStyle(color: Colors.white60)),
             actions: [
               TextButton(
@@ -174,7 +174,7 @@ class _AppBar extends StatelessWidget {
                           colors: [Color(0xFFFFD700), Color(0xFFFFA500)],
                         ).createShader(b),
                         child: const Text(
-                          'DEXO LIVE',
+                          'KING LIVE PRO',
                           style: TextStyle(
                             fontSize:    20,
                             fontWeight:  FontWeight.w900,
