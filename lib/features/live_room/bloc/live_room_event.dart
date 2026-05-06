@@ -1,3 +1,4 @@
+//import 'package:flutter/material.dart';
 part of 'live_room_bloc.dart';
 
 abstract class LiveRoomEvent {}
@@ -136,3 +137,49 @@ class StartPkSearchEvent extends LiveRoomEvent {}
 class FollowHostEvent extends LiveRoomEvent {}
 
 class DismissPkInviteEvent extends LiveRoomEvent {}
+
+class SendSeatEmojiEvent extends LiveRoomEvent {
+  final int emojiIndex; // index into kSeatEmojis list
+  SendSeatEmojiEvent(this.emojiIndex);
+}
+
+class SeatEmojiClearEvent extends LiveRoomEvent {
+  final int seatIndex;
+  SeatEmojiClearEvent(this.seatIndex);
+}
+
+class ToggleChatVisibilityEvent extends LiveRoomEvent {}
+
+class ToggleScreenShareEvent extends LiveRoomEvent {}
+
+class SetYoutubeUrlEvent extends LiveRoomEvent {
+  final String url;
+  SetYoutubeUrlEvent(this.url);
+}
+
+class UpdateVideoBoxOffsetEvent extends LiveRoomEvent {
+  final Offset offset;
+  UpdateVideoBoxOffsetEvent(this.offset);
+}
+
+// Party video events
+class PlayPartyVideoEvent extends LiveRoomEvent {
+  final String videoUrl;
+  final int    videoId;
+  PlayPartyVideoEvent({required this.videoUrl, required this.videoId});
+}
+
+class PausePartyVideoEvent extends LiveRoomEvent {}
+class ResumePartyVideoEvent extends LiveRoomEvent {}
+
+class SeekPartyVideoEvent extends LiveRoomEvent {
+  final double position; // seconds
+  SeekPartyVideoEvent(this.position);
+}
+
+class StopPartyVideoEvent extends LiveRoomEvent {}
+
+class VideoPositionUpdateEvent extends LiveRoomEvent {
+  final double position;
+  VideoPositionUpdateEvent(this.position);
+}

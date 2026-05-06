@@ -23,6 +23,10 @@ class LiveControls extends StatefulWidget {
   final VoidCallback? onLeaveCall;
   final bool          joinCallPending;
   final VoidCallback? onGames;
+  final VoidCallback? onToggleChat;
+  final bool          chatVisible;
+  final VoidCallback? onScreenShare;
+  final bool          isScreenSharing;
 
   const LiveControls({
     super.key,
@@ -48,6 +52,10 @@ class LiveControls extends StatefulWidget {
     this.onLeaveCall,
     this.joinCallPending = false,
     this.onGames,
+    this.onToggleChat,
+    this.chatVisible = true,
+    this.onScreenShare,
+    this.isScreenSharing = false,
   });
 
   @override
@@ -128,7 +136,7 @@ class _LiveControlsState extends State<LiveControls>
               ),
               const SizedBox(width: 10),
 
-              // Chat — always visible
+              // Chat button — restored original style
               _Btn(
                 icon:  Icons.chat_bubble_outline,
                 label: 'Chat',
@@ -213,6 +221,25 @@ class _ExpandedTray extends StatelessWidget {
       items.add(w);
       items.add(const SizedBox(width: 10));
     }
+
+    // YouTube video (audio board host only)
+    if (ctrl.onScreenShare != null) {
+      add(_Btn(
+        icon:   ctrl.isScreenSharing ? Icons.stop_circle_outlined : Icons.play_circle_outline,
+        label:  ctrl.isScreenSharing ? 'Stop Video' : 'Play Video',
+        onTap:  () { onClose(); ctrl.onScreenShare!(); },
+        color:  ctrl.isScreenSharing ? const Color(0xFFE74C3C) : const Color(0xFF9B59B6),
+        filled: ctrl.isScreenSharing,
+      ));
+    }
+
+    // Hide / Show chat
+    add(_Btn(
+      icon:  ctrl.chatVisible ? Icons.chat_bubble : Icons.chat_bubble_outline,
+      label: ctrl.chatVisible ? 'Hide Chat' : 'Show Chat',
+      onTap: () { onClose(); ctrl.onToggleChat?.call(); },
+      color: ctrl.chatVisible ? Colors.white : Colors.white38,
+    ));
 
     // Share
     add(_Btn(

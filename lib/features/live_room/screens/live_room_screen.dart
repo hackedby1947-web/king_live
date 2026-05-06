@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:share_plus/share_plus.dart';
+import 'dart:ui' as ui;
+import '../../party_video/party_video_picker.dart';
+import '../../party_video/party_video_player.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -36,6 +40,7 @@ class LiveRoomScreen extends StatefulWidget {
   final bool    feedMode; // true = opened from swipe feed
   final String? preloadToken;
   final String? preloadChannelId;
+  final String? hostThumbnailUrl; // shown during connecting screen
 
   const LiveRoomScreen({
     super.key,
@@ -44,6 +49,7 @@ class LiveRoomScreen extends StatefulWidget {
     this.feedMode = false,
     this.preloadToken,
     this.preloadChannelId,
+    this.hostThumbnailUrl,
   });
 
   @override
@@ -127,8 +133,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         final seatReq = state.pendingSeatRequest;
         if (seatReq != null && state.isHost) {
           showDialog(
-            context:      ctx,
-            barrierColor: Colors.black54,
+            context:            ctx,
+            barrierDismissible: false,
+            barrierColor:       Colors.black54,
             builder: (_) => BlocProvider.value(
               value: ctx.read<LiveRoomBloc>(),
               child: Center(
@@ -354,8 +361,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         if (callReq != null && state.isHost &&
             state.roomType == RoomType.video) {
           showDialog(
-            context:      ctx,
-            barrierColor: Colors.black54,
+            context:            ctx,
+            barrierDismissible: false,
+            barrierColor:       Colors.black54,
             builder: (_) => BlocProvider.value(
               value: ctx.read<LiveRoomBloc>(),
               child: Center(
@@ -374,7 +382,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           child: Scaffold(
             backgroundColor: Colors.black,
             body: state.isLoading
-                ? const _LoadingView()
+                ? _ConnectingScreen(
+                    avatarUrl: widget.hostThumbnailUrl
+                        ?? state.host?['avatar_url'] as String?,
+                  )
                 : _buildRoom(ctx, state),
           ),
         );
@@ -512,6 +523,26 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             ),
           ),
 
+        // ── Party video player — synced for all room members ──────────────────
+        if (state.roomType == RoomType.audioBoard &&
+            state.isScreenSharing &&
+            state.partyVideoUrl != null)
+          PartyVideoPlayer(
+            key:              ValueKey('pv_${state.partyVideoUrl}'),
+            videoUrl:         state.partyVideoUrl!,
+            initialPosition:  state.videoPosition,
+            initiallyPlaying: state.videoIsPlaying,
+            isHost:           state.isHost,
+            offset:           state.videoBoxOffset,
+            onDrag:           (o) => ctx.read<LiveRoomBloc>()
+                .add(UpdateVideoBoxOffsetEvent(o)),
+            onClose:          () {
+              if (state.isHost) {
+                ctx.read<LiveRoomBloc>().add(StopPartyVideoEvent());
+              }
+            },
+          ),
+
         // ── Audio party seat board ────────────────────────────────────────
         if (state.roomType == RoomType.audioBoard)
           Positioned(
@@ -519,10 +550,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             left:  0,
             right: 0,
             child: AudioSeatBoard(
-              seats:         state.seats,
-              currentUserId: state.currentUserId,
-              isHost:        state.isHost,
-              host:          state.host,
+              seats:          state.seats,
+              currentUserId:  state.currentUserId,
+              isHost:         state.isHost,
+              host:           state.host,
+              isHostSpeaking: state.isHostSpeaking,
+              seatEmojis:     state.seatEmojis,
               onSeatTap: (i) =>
                   ctx.read<LiveRoomBloc>().add(SeatTapEvent(i)),
             ),
@@ -573,14 +606,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             ),
           ),
 
-        // ── Chat overlay ──────────────────────────────────────────────────
-        Positioned(
-          bottom: 130,
-          left:   12,
-          right:  100,
-          height: 200,
-          child:  ChatOverlay(messages: state.chatMessages),
-        ),
+        // ── Chat overlay (toggleable) ─────────────────────────────────────
+        if (state.chatVisible)
+          Positioned(
+            bottom: 130,
+            left:   12,
+            right:  100,
+            height: 200,
+            child:  ChatOverlay(messages: state.chatMessages),
+          ),
 
         // ── Gift SVGA animation ───────────────────────────────────────────
         if (state.activeGift != null)
@@ -653,6 +687,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                     );
                   }
                 : null,
+            onScreenShare: (state.isHost && state.roomType == RoomType.audioBoard)
+                ? () => PartyVideoPickerModal.show(ctx)
+                : null,
+            isScreenSharing: state.isScreenSharing,
             onBackground: (state.isHost && (state.roomType == RoomType.audioBoard || state.roomType == RoomType.audio))
                 ? () => showModalBottomSheet(
                     context:            ctx,
@@ -676,6 +714,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             onFollow: !state.isHost
                 ? () => ctx.read<LiveRoomBloc>().add(FollowHostEvent())
                 : null,
+            onToggleChat: () => ctx.read<LiveRoomBloc>().add(ToggleChatVisibilityEvent()),
+            chatVisible: state.chatVisible,
             isFollowingHost: state.isFollowingHost,
             onJoinCall: (state.roomType == RoomType.video &&
                     !state.isHost && !state.isMeInCall &&
@@ -826,6 +866,66 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
     );
   }
 
+  void _openYoutubeDialog(BuildContext ctx, LiveRoomState state) {
+    final ctrl = TextEditingController(text: state.partyVideoUrl ?? '');
+    showDialog(
+      context:            ctx,
+      barrierDismissible: true,
+      builder: (_) => AlertDialog(
+        backgroundColor: const Color(0xFF1A0A2E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(children: const [
+          Text('▶️ ', style: TextStyle(fontSize: 16)),
+          Text('Play Video for Everyone',
+              style: TextStyle(color: Colors.white, fontSize: 15)),
+        ]),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller:  ctrl,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+            decoration: InputDecoration(
+              hintText:        'Paste YouTube URL...',
+              hintStyle:       const TextStyle(color: Colors.white38),
+              filled:          true,
+              fillColor:       const Color(0xFF2D1B4E),
+              border:          OutlineInputBorder(borderRadius: BorderRadius.circular(8),
+                               borderSide: BorderSide.none),
+              prefixIcon: const Icon(Icons.link, color: Colors.white38, size: 18),
+            ),
+          ),
+        ]),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white38)),
+          ),
+          if (state.isScreenSharing)
+            TextButton(
+              onPressed: () {
+                ctx.read<LiveRoomBloc>().add(ToggleScreenShareEvent());
+                Navigator.pop(ctx);
+              },
+              child: const Text('Stop', style: TextStyle(color: Color(0xFFE74C3C))),
+            ),
+          ElevatedButton(
+            onPressed: () {
+              final url = ctrl.text.trim();
+              if (url.isEmpty) return;
+              ctx.read<LiveRoomBloc>().add(SetYoutubeUrlEvent(url));
+              if (!state.isScreenSharing) {
+                ctx.read<LiveRoomBloc>().add(ToggleScreenShareEvent());
+              }
+              Navigator.pop(ctx);
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF9B59B6)),
+            child: Text(state.isScreenSharing ? 'Update' : 'Play',
+                style: const TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showLeaveDialog(BuildContext ctx, LiveRoomState state) {
     if (state.isHost) {
       _endStream(ctx);
@@ -838,20 +938,362 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
 
 // ── Sub-widgets ───────────────────────────────────────────────────────────────
 
-class _LoadingView extends StatelessWidget {
-  const _LoadingView();
+// ── Draggable Video Box ──────────────────────────────────────────────────────
+
+class _DraggableVideoBox extends StatelessWidget {
+  final Offset         offset;
+  final ValueChanged<Offset> onDrag;
+  final VoidCallback?  onClose;
+  final Widget         child;
+
+  const _DraggableVideoBox({
+    super.key,
+    required this.offset,
+    required this.onDrag,
+    required this.child,
+    this.onClose,
+  });
+
   @override
-  Widget build(BuildContext context) => Container(
-        color: const Color(0xFF0F0A1A),
-        child: const Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(color: Color(0xFFFFD700)),
-              SizedBox(height: 16),
-              Text('Connecting…',
-                  style: TextStyle(color: Colors.white60, fontSize: 14)),
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: offset.dx,
+      top:  offset.dy,
+      child: GestureDetector(
+        onPanUpdate: (d) => onDrag(Offset(
+          (offset.dx + d.delta.dx).clamp(0, MediaQuery.of(context).size.width  - 200),
+          (offset.dy + d.delta.dy).clamp(0, MediaQuery.of(context).size.height - 150),
+        )),
+        child: Container(
+          width:  220,
+          height: 140,
+          decoration: BoxDecoration(
+            color:        Colors.black,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFF9B59B6), width: 1.5),
+            boxShadow: [
+              BoxShadow(color: Colors.black.withOpacity(0.5), blurRadius: 12),
             ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(11),
+            child: Stack(
+              children: [
+                child,
+                // Drag handle bar
+                Positioned(
+                  top: 0, left: 0, right: 0,
+                  child: Container(
+                    height: 24,
+                    color:  Colors.black.withOpacity(0.6),
+                    child: Row(children: [
+                      const SizedBox(width: 8),
+                      const Icon(Icons.drag_indicator, color: Colors.white38, size: 14),
+                      const Spacer(),
+                      if (onClose != null)
+                        GestureDetector(
+                          onTap: onClose,
+                          child: const Padding(
+                            padding: EdgeInsets.all(4),
+                            child: Icon(Icons.close, color: Colors.white70, size: 14),
+                          ),
+                        ),
+                      const SizedBox(width: 4),
+                    ]),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── YouTube WebView ───────────────────────────────────────────────────────────
+
+class _YoutubeWebView extends StatefulWidget {
+  final String url;
+  const _YoutubeWebView({required this.url});
+  @override
+  State<_YoutubeWebView> createState() => _YoutubeWebViewState();
+}
+
+class _YoutubeWebViewState extends State<_YoutubeWebView> {
+  late final WebViewController _ctrl;
+
+  String _toEmbedUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null) return raw;
+    String? id;
+    if (uri.host.contains('youtu.be')) {
+      id = uri.pathSegments.firstOrNull;
+    } else if (uri.queryParameters.containsKey('v')) {
+      id = uri.queryParameters['v'];
+    }
+    if (id != null && id.isNotEmpty) {
+      // Use youtube-nocookie for better WebView compatibility
+      // origin param helps with embed restrictions
+      return 'https://www.youtube-nocookie.com/embed/$id'
+          '?autoplay=1&playsinline=1&controls=1&rel=0&modestbranding=1';
+    }
+    return raw;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setUserAgent(
+        // Desktop user agent — YouTube embed works better with it
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
+        'AppleWebKit/537.36 (KHTML, like Gecko) '
+        'Chrome/120.0.0.0 Safari/537.36',
+      )
+      ..setBackgroundColor(Colors.black)
+      ..loadRequest(Uri.parse(_toEmbedUrl(widget.url)));
+  }
+
+  @override
+  void didUpdateWidget(_YoutubeWebView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _ctrl.loadRequest(Uri.parse(_toEmbedUrl(widget.url)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => WebViewWidget(controller: _ctrl);
+}
+
+// ── Connecting Screen ────────────────────────────────────────────────────────
+
+class _ConnectingScreen extends StatefulWidget {
+  final String? avatarUrl;
+  const _ConnectingScreen({this.avatarUrl});
+
+  @override
+  State<_ConnectingScreen> createState() => _ConnectingScreenState();
+}
+
+class _ConnectingScreenState extends State<_ConnectingScreen>
+    with TickerProviderStateMixin {
+  late AnimationController _pulseCtrl;
+  late AnimationController _rotateCtrl;
+  late Animation<double>   _pulse1;
+  late Animation<double>   _pulse2;
+  late Animation<double>   _pulse3;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _pulseCtrl = AnimationController(
+      vsync:    this,
+      duration: const Duration(milliseconds: 2000),
+    )..repeat();
+
+    _rotateCtrl = AnimationController(
+      vsync:    this,
+      duration: const Duration(seconds: 8),
+    )..repeat();
+
+    // Staggered pulse rings
+    _pulse1 = Tween<double>(begin: 0.85, end: 1.4).animate(
+      CurvedAnimation(
+        parent: _pulseCtrl,
+        curve:  const Interval(0.0, 0.6, curve: Curves.easeOut),
+      ),
+    );
+    _pulse2 = Tween<double>(begin: 0.85, end: 1.6).animate(
+      CurvedAnimation(
+        parent: _pulseCtrl,
+        curve:  const Interval(0.15, 0.75, curve: Curves.easeOut),
+      ),
+    );
+    _pulse3 = Tween<double>(begin: 0.85, end: 1.9).animate(
+      CurvedAnimation(
+        parent: _pulseCtrl,
+        curve:  const Interval(0.3, 0.9, curve: Curves.easeOut),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    _rotateCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size   = MediaQuery.of(context).size;
+    final avatar = widget.avatarUrl;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // ── Blurred background ──────────────────────────────────────────────
+        if (avatar != null)
+          Image.network(
+            avatar,
+            fit:         BoxFit.cover,
+            width:       size.width,
+            height:      size.height,
+            errorBuilder: (_, __, ___) => Container(color: const Color(0xFF0F0A1A)),
+          )
+        else
+          Container(color: const Color(0xFF0F0A1A)),
+
+        // Dark overlay
+        Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin:  Alignment.topCenter,
+              end:    Alignment.bottomCenter,
+              colors: [
+                Colors.black.withOpacity(0.5),
+                Colors.black.withOpacity(0.75),
+                Colors.black.withOpacity(0.9),
+              ],
+            ),
+          ),
+        ),
+
+        // ── Blur effect ─────────────────────────────────────────────────────
+        if (avatar != null)
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 25, sigmaY: 25),
+              child:  Container(color: Colors.black.withOpacity(0.3)),
+            ),
+          ),
+
+        // ── Pulsing rings + center avatar ───────────────────────────────────
+        Center(
+          child: AnimatedBuilder(
+            animation: _pulseCtrl,
+            builder:   (_, __) {
+              const baseSize = 110.0;
+              return SizedBox(
+                width:  baseSize * 2.2,
+                height: baseSize * 2.2,
+                child:  Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // Outer ring 3
+                    _PulseRing(
+                      scale:   _pulse3.value,
+                      opacity: (1 - _pulse3.value / 1.9).clamp(0.0, 0.5),
+                      size:    baseSize,
+                      color:   const Color(0xFF9B59B6),
+                    ),
+                    // Outer ring 2
+                    _PulseRing(
+                      scale:   _pulse2.value,
+                      opacity: (1 - _pulse2.value / 1.6).clamp(0.0, 0.6),
+                      size:    baseSize,
+                      color:   const Color(0xFFFFD700),
+                    ),
+                    // Inner ring 1
+                    _PulseRing(
+                      scale:   _pulse1.value,
+                      opacity: (1 - _pulse1.value / 1.4).clamp(0.0, 0.7),
+                      size:    baseSize,
+                      color:   Colors.white,
+                    ),
+
+                    // ── Rotating gradient border ───────────────────────────
+                    AnimatedBuilder(
+                      animation: _rotateCtrl,
+                      builder:   (_, child) => Transform.rotate(
+                        angle: _rotateCtrl.value * 2 * 3.14159,
+                        child: child,
+                      ),
+                      child: Container(
+                        width:     baseSize + 8,
+                        height:    baseSize + 8,
+                        decoration: BoxDecoration(
+                          shape:    BoxShape.circle,
+                          gradient: const SweepGradient(
+                            colors: [
+                              Color(0xFF9B59B6),
+                              Color(0xFFFFD700),
+                              Color(0xFFE74C3C),
+                              Color(0xFF9B59B6),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // ── Center avatar ──────────────────────────────────────
+                    Container(
+                      width:      baseSize,
+                      height:     baseSize,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFF2D1B4E),
+                        boxShadow: [
+                          BoxShadow(
+                            color:      const Color(0xFF9B59B6).withOpacity(0.6),
+                            blurRadius: 24,
+                            spreadRadius: 4,
+                          ),
+                        ],
+                      ),
+                      child: ClipOval(
+                        child: avatar != null
+                            ? Image.network(
+                                avatar,
+                                fit:          BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const Icon(Icons.person,
+                                        color: Colors.white54, size: 48),
+                              )
+                            : const Icon(Icons.person,
+                                color: Colors.white54, size: 48),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PulseRing extends StatelessWidget {
+  final double scale;
+  final double opacity;
+  final double size;
+  final Color  color;
+
+  const _PulseRing({
+    required this.scale,
+    required this.opacity,
+    required this.size,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) => Transform.scale(
+        scale: scale,
+        child: Container(
+          width:  size,
+          height: size,
+          decoration: BoxDecoration(
+            shape:  BoxShape.circle,
+            border: Border.all(
+              color: color.withOpacity(opacity),
+              width: 2.5,
+            ),
           ),
         ),
       );

@@ -233,6 +233,17 @@ class _GoLiveSetupScreenState extends State<GoLiveSetupScreen> {
                     ),
                     const SizedBox(height: 32),
 
+                    // ── Seat count picker (audio_board only) ────────────
+                    if (state.type == 'audio_board') ...[
+                      _SeatCountPicker(
+                        selected: state.seatCount,
+                        onSelect: (count) => context
+                            .read<GoLiveBloc>()
+                            .add(GoLiveSeatCountChanged(count)),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+
                     // ── Tips ────────────────────────────────────────────────
                     _TipsCard(type: state.type),
                     const SizedBox(height: 100),
@@ -435,6 +446,75 @@ class _CategoryChips extends StatelessWidget {
   }
 
 
+}
+
+// ── Seat Count Picker ────────────────────────────────────────────────────────
+
+class _SeatCountPicker extends StatelessWidget {
+  final int      selected;
+  final ValueChanged<int> onSelect;
+  const _SeatCountPicker({required this.selected, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    const options = [2, 4, 8, 16];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Number of Seats',
+            style: TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w600)),
+        const SizedBox(height: 12),
+        Row(
+          children: options.map((count) {
+            final isSelected = selected == count;
+            return Expanded(
+              child: GestureDetector(
+                onTap: () => onSelect(count),
+                child: Container(
+                  margin: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? const Color(0xFF9B59B6)
+                        : const Color(0xFF2D1B4E),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isSelected
+                          ? const Color(0xFF9B59B6)
+                          : Colors.white12,
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        '$count',
+                        style: TextStyle(
+                          color: isSelected ? Colors.white : Colors.white70,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        count == 1 ? 'seat' : 'seats',
+                        style: TextStyle(
+                          color: isSelected ? Colors.white70 : Colors.white38,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
 }
 
 class _TipsCard extends StatelessWidget {

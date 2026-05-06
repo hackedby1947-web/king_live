@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/di/injection.dart';
+import '../../core/api/api_client.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../auth/bloc/auth_bloc.dart';
 //import '../auth/bloc/auth_event.dart';
@@ -61,113 +64,292 @@ String _fmt(int n) {
   return '$n';
 }
 
-class _CoinsTab extends StatelessWidget {
+// ── Coin Market Tab ──────────────────────────────────────────────────────────
+
+class _CoinsTab extends StatefulWidget {
   const _CoinsTab();
+  @override
+  State<_CoinsTab> createState() => _CoinsTabState();
+}
 
-  static final _packages = [
-    CoinPackage(id: 1, name: 'Starter',   coinAmount: 100,   bonusCoins: 0,    priceUsd: 0.99,  storeProductId: 'coins_100'),
-    CoinPackage(id: 2, name: 'Basic',     coinAmount: 500,   bonusCoins: 50,   priceUsd: 4.99,  storeProductId: 'coins_500'),
-    CoinPackage(id: 3, name: 'Popular',   coinAmount: 1000,  bonusCoins: 150,  priceUsd: 9.99,  storeProductId: 'coins_1000'),
-    CoinPackage(id: 4, name: 'Value',     coinAmount: 2000,  bonusCoins: 400,  priceUsd: 19.99, storeProductId: 'coins_2000'),
-    CoinPackage(id: 5, name: 'Premium',   coinAmount: 5000,  bonusCoins: 1200, priceUsd: 49.99, storeProductId: 'coins_5000'),
-    CoinPackage(id: 6, name: 'King Pack', coinAmount: 10000, bonusCoins: 3000, priceUsd: 99.99, storeProductId: 'coins_10000'),
-  ];
+class _CoinsTabState extends State<_CoinsTab> {
+  List<Map<String, dynamic>> _sellers = [];
+  bool   _loading = true;
+  String? _error;
 
-  static const _badges = <int, String>{3: 'POPULAR', 6: 'BEST VALUE'};
-  static const _icons  = <int, String>{1: '🪙', 2: '💫', 3: '⭐', 4: '🌟', 5: '👑', 6: '💎'};
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await getIt<ApiClient>().get('/coin-sellers/public');
+      final data = res as Map<String, dynamic>;
+      if (mounted) {
+        setState(() {
+          _sellers = List<Map<String, dynamic>>.from(data['sellers'] as List);
+          _loading  = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() { _error = e.toString(); _loading = false; });
+    }
+  }
+
+  Future<void> _openWhatsApp(String phone, String sellerName) async {
+    // Clean phone number — remove spaces, dashes
+    final clean = phone.replaceAll(RegExp(r'[\s\-()]'), '');
+    final message = Uri.encodeComponent('Hi, I want to buy coins from $sellerName on King Live Pro.');
+    final url = Uri.parse('https://wa.me/$clean?text=$message');
+    try {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open WhatsApp')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      padding:     const EdgeInsets.all(16),
-      itemCount:   _packages.length,
-      itemBuilder: (_, i) {
-        final pkg      = _packages[i];
-        final badge    = _badges[pkg.id];
-        final hasBadge = badge != null;
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(
-            color:        const Color(0xFF1A1035),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: hasBadge
-                  ? const Color(0xFFFFD700)
-                  : const Color(0xFF2D1B4E),
-              width: hasBadge ? 1.5 : 1,
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700)));
+    }
+
+    if (_error != null) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.error_outline, color: Colors.white38, size: 48),
+        const SizedBox(height: 12),
+        const Text('Could not load sellers', style: TextStyle(color: Colors.white54)),
+        const SizedBox(height: 12),
+        ElevatedButton(onPressed: () { setState(() { _loading = true; _error = null; }); _load(); },
+            child: const Text('Retry')),
+      ]));
+    }
+
+    if (_sellers.isEmpty) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('🪙', style: TextStyle(fontSize: 48)),
+        const SizedBox(height: 12),
+        const Text('No sellers available', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        const Text('Check back soon!', style: TextStyle(color: Colors.white54, fontSize: 13)),
+      ]));
+    }
+
+    return RefreshIndicator(
+      color: const Color(0xFFFFD700),
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // ── Header ──────────────────────────────────────────────────────
+          Container(
+            padding: const EdgeInsets.all(16),
+            margin:  const EdgeInsets.only(bottom: 16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF2D1B4E), Color(0xFF1A0A2E)],
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF9B59B6).withOpacity(0.4)),
             ),
-          ),
-          child: ListTile(
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Text(
-              _icons[pkg.id] ?? '🪙',
-              style: const TextStyle(fontSize: 32),
-            ),
-            title: Row(
-              children: [
-                Text(
-                  pkg.name,
-                  style: const TextStyle(
-                    color:      Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Row(children: [
+                Text('🪙', style: TextStyle(fontSize: 22)),
+                SizedBox(width: 8),
+                Text('Coin Market',
+                    style: TextStyle(color: Colors.white, fontSize: 16,
+                        fontWeight: FontWeight.bold)),
+              ]),
+              const SizedBox(height: 6),
+              const Text(
+                'Buy coins directly from verified sellers via WhatsApp. Sorted by best price.',
+                style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.5),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF27AE60).withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF27AE60).withOpacity(0.3)),
                 ),
-                if (hasBadge) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color:        const Color(0xFFFFD700),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      badge,
-                      style: const TextStyle(
-                        color:      Colors.black,
-                        fontSize:   9,
-                        fontWeight: FontWeight.w300,
+                child: const Row(children: [
+                  Icon(Icons.verified_user, color: Color(0xFF27AE60), size: 14),
+                  SizedBox(width: 6),
+                  Text('All sellers are verified by King Live Pro',
+                      style: TextStyle(color: Color(0xFF27AE60), fontSize: 11)),
+                ]),
+              ),
+            ]),
+          ),
+
+          // ── Seller cards ─────────────────────────────────────────────────
+          ...List.generate(_sellers.length, (i) {
+            final seller        = _sellers[i];
+            final name          = seller['name'] as String;
+            final price         = (seller['price_per_100k'] as num).toDouble();
+            final phone         = seller['whatsapp_number'] as String;
+            final isLowest      = i == 0;
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1A1035),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isLowest
+                      ? const Color(0xFFFFD700)
+                      : const Color(0xFF2D1B4E),
+                  width: isLowest ? 1.5 : 1,
+                ),
+                boxShadow: isLowest ? [
+                  BoxShadow(
+                    color:      const Color(0xFFFFD700).withOpacity(0.1),
+                    blurRadius: 12,
+                    spreadRadius: 0,
+                  ),
+                ] : [],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  // Top row — name + badge
+                  Row(children: [
+                    Container(
+                      width: 40, height: 40,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2D1B4E),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isLowest
+                              ? const Color(0xFFFFD700)
+                              : const Color(0xFF9B59B6),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          name.isNotEmpty ? name[0].toUpperCase() : '?',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16),
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ],
-            ),
-            subtitle: RichText(
-              text: TextSpan(
-                children: [
-                  TextSpan(
-                    text:  '${pkg.coinAmount} coins',
-                    style: const TextStyle(
-                      color:      Color(0xFFFFD700),
-                      fontSize:   14,
-                      fontWeight: FontWeight.bold,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Text(name,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15)),
+                          if (isLowest) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFD700),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Text('BEST PRICE',
+                                  style: TextStyle(color: Colors.black,
+                                      fontSize: 9, fontWeight: FontWeight.bold)),
+                            ),
+                          ],
+                        ]),
+                        const SizedBox(height: 2),
+                        Row(children: [
+                          const Icon(Icons.verified, color: Color(0xFF27AE60), size: 12),
+                          const SizedBox(width: 4),
+                          const Text('Verified Seller',
+                              style: TextStyle(color: Color(0xFF27AE60), fontSize: 11)),
+                          const SizedBox(width: 8),
+                          Text('Rank #${i + 1}',
+                              style: const TextStyle(color: Colors.white38, fontSize: 11)),
+                        ]),
+                      ]),
                     ),
-                  ),
-                  if (pkg.bonusCoins > 0)
-                    TextSpan(
-                      text:  ' + ${pkg.bonusCoins} bonus',
-                      style: const TextStyle(
-                          color: Color(0xFF27AE60), fontSize: 12),
+                  ]),
+
+                  const SizedBox(height: 14),
+                  const Divider(color: Colors.white10, height: 1),
+                  const SizedBox(height: 14),
+
+                  // Price row
+                  Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('Price per 100K Coins',
+                            style: TextStyle(color: Colors.white38, fontSize: 11)),
+                        const SizedBox(height: 4),
+                        Row(children: [
+                          Text('৳${price.toStringAsFixed(0)}',
+                              style: TextStyle(
+                                color: isLowest
+                                    ? const Color(0xFFFFD700)
+                                    : Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                              )),
+                          const SizedBox(width: 6),
+                          const Text('BDT',
+                              style: TextStyle(color: Colors.white38, fontSize: 12)),
+                        ]),
+                      ]),
                     ),
-                ],
+                    // WhatsApp button
+                    GestureDetector(
+                      onTap: () => _openWhatsApp(phone, name),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF25D366),
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: [
+                            BoxShadow(
+                              color:      const Color(0xFF25D366).withOpacity(0.3),
+                              blurRadius: 8,
+                              spreadRadius: 0,
+                            ),
+                          ],
+                        ),
+                        child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.chat, color: Colors.white, size: 18),
+                          SizedBox(width: 6),
+                          Text('WhatsApp',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13)),
+                        ]),
+                      ),
+                    ),
+                  ]),
+                ]),
               ),
-            ),
-            trailing: ElevatedButton(
-              onPressed: () {},
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 14, vertical: 10),
-              ),
-              child: Text(
-                '\$${pkg.priceUsd.toStringAsFixed(2)}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
+            );
+          }),
+
+          const SizedBox(height: 16),
+          const Center(
+            child: Text(
+              '💡 Always pay after receiving coins in-app',
+              style: TextStyle(color: Colors.white38, fontSize: 12),
             ),
           ),
-        );
-      },
+          const SizedBox(height: 20),
+        ],
+      ),
     );
   }
 }

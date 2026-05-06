@@ -119,10 +119,12 @@ class AppRouter {
       GoRoute(
         path: '/live/:roomId',
         builder: (_, state) {
-          final roomId  = state.pathParameters['roomId']!;
-          final isHost  = state.uri.queryParameters['host']    == 'true';
-          final token   = state.uri.queryParameters['token'];
-          final channel = state.uri.queryParameters['channel'];
+          final roomId      = state.pathParameters['roomId']!;
+          final isHost      = state.uri.queryParameters['host']    == 'true';
+          final token       = state.uri.queryParameters['token'];
+          final channel     = state.uri.queryParameters['channel'];
+          final extra       = state.extra as Map<String, dynamic>?;
+          final thumbUrl    = extra?['thumbnailUrl'] as String?;
           return BlocProvider(
             create: (_) => getIt<LiveRoomBloc>(),
             child: LiveRoomScreen(
@@ -130,6 +132,7 @@ class AppRouter {
               isHost:           isHost,
               preloadToken:     token,
               preloadChannelId: channel,
+              hostThumbnailUrl: thumbUrl,
             ),
           );
         },

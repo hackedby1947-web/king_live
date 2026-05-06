@@ -230,9 +230,18 @@ class AgoraService {
 
     if (muted) {
       await _engine?.stopPreview();
+      // Stop publishing video track to remote users
+      await _engine?.updateChannelMediaOptions(
+        const ChannelMediaOptions(publishCameraTrack: false),
+      );
     } else {
       await _engine?.startPreview();
+      // Start publishing video track to remote users
+      await _engine?.updateChannelMediaOptions(
+        const ChannelMediaOptions(publishCameraTrack: true),
+      );
     }
+    debugPrint('[Agora] Camera ${muted ? "off" : "on"} — publishing=${!muted}');
   }
 
   Future<void> switchCamera() async {
@@ -243,7 +252,7 @@ class AgoraService {
     await _engine?.setEnableSpeakerphone(speaker);
   }
 
-  Future<void> setClientRole(bool isHost) async {
+  Future<void> setClientRole(bool isHost, {bool publishCamera = false}) async {
     await _engine?.setClientRole(
       role: isHost
           ? ClientRoleType.clientRoleBroadcaster
@@ -252,16 +261,74 @@ class AgoraService {
 
     await _engine?.updateChannelMediaOptions(
       ChannelMediaOptions(
-        publishCameraTrack: isHost,
-        publishMicrophoneTrack: isHost,
+        // Camera: host always on, call participants start with camera OFF
+        publishCameraTrack:     isHost ? true : publishCamera,
+        // Mic: ALWAYS on for all broadcasters (host + call participants)
+        publishMicrophoneTrack: true,
         clientRoleType: isHost
             ? ClientRoleType.clientRoleBroadcaster
             : ClientRoleType.clientRoleAudience,
       ),
     );
+    debugPrint('[Agora] setClientRole isHost=$isHost publishCamera=$publishCamera');
   }
 
   // ── Audio Mixing (music for all listeners) ──────────────────────────────
+
+  // ── Screen Share ────────────────────────────────────────────────────────
+
+  bool _isScreenSharing = false;
+  bool get isScreenSharing => _isScreenSharing;
+
+  /// Start screen capture and publish as a secondary video track.
+  /// On Android this captures the entire screen.
+  /// On iOS requires Broadcast Extension (ReplayKit).
+  Future<bool> startScreenShare() async {
+    if (_engine == null || !_initialized) return false;
+    try {
+      await _engine!.startScreenCapture(
+        const ScreenCaptureParameters2(
+          captureAudio: false,
+          captureVideo: true,
+          videoParams: ScreenVideoParameters(
+            dimensions: VideoDimensions(width: 1280, height: 720),
+            frameRate: 15,
+            bitrate: 1000,
+          ),
+        ),
+      );
+      await _engine!.updateChannelMediaOptions(
+        const ChannelMediaOptions(
+          publishScreenCaptureVideo: true,
+          publishScreenCaptureAudio: false,
+          publishCameraTrack:        false,
+        ),
+      );
+      _isScreenSharing = true;
+      debugPrint('[Agora] Screen share started');
+      return true;
+    } catch (e) {
+      debugPrint('[Agora] Screen share error: $e');
+      return false;
+    }
+  }
+
+  Future<void> stopScreenShare() async {
+    if (_engine == null) return;
+    try {
+      await _engine!.stopScreenCapture();
+      await _engine!.updateChannelMediaOptions(
+        const ChannelMediaOptions(
+          publishScreenCaptureVideo: false,
+          publishCameraTrack:        true,
+        ),
+      );
+      _isScreenSharing = false;
+      debugPrint('[Agora] Screen share stopped');
+    } catch (e) {
+      debugPrint('[Agora] Stop screen share error: $e');
+    }
+  }
 
   Future<void> startAudioMix(String filePath) async {
     await _engine?.startAudioMixing(

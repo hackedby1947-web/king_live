@@ -21,6 +21,7 @@ class GoLiveBloc extends Bloc<GoLiveEvent, GoLiveState> {
     on<GoLiveTitleChanged>(_onTitle);
     on<GoLiveCategorySelected>(_onCategory);
     on<GoLiveThumbnailPicked>(_onThumbnail);
+    on<GoLiveSeatCountChanged>((e, emit) => emit(state.copyWith(seatCount: e.count)));
     on<GoLiveStartEvent>(_onStart);
   }
 
@@ -58,6 +59,7 @@ class GoLiveBloc extends Bloc<GoLiveEvent, GoLiveState> {
         type:         state.type,
         category:     state.category,
         thumbnailUrl: state.thumbnailUrl,
+        seatCount:    state.seatCount,
       );
       final room       = result['room']        as Map<String, dynamic>;
       final agoraToken = result['agora_token'] as String?;

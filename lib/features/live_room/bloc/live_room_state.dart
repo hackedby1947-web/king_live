@@ -1,3 +1,4 @@
+//import 'package:flutter/material.dart';
 part of 'live_room_bloc.dart';
 
 enum RoomType { video, audio, audioBoard }
@@ -77,6 +78,16 @@ class LiveRoomState {
   final String?      channelId;
   final String?      agoraToken;
   final int?         hostUid;
+  final bool         isHostSpeaking;
+  final bool         isScreenSharing;      // video is playing in room
+  final int?         screenShareUid;       // unused — kept for compat
+  final String?      partyVideoUrl;        // current video URL playing
+  final double       videoPosition;        // current playback position in seconds
+  final bool         videoIsPlaying;       // play/pause state
+  final int?         videoSyncTimestamp;   // server timestamp when position was recorded
+  final Offset       videoBoxOffset;       // draggable position
+  final bool         chatVisible;
+  final Map<int, String> seatEmojis; // seatIndex → emoji char, cleared after animation
   final bool         isBanned;
   final BanInfo?     banInfo;
   final int          userCoinBalance;
@@ -127,6 +138,16 @@ class LiveRoomState {
     this.channelId,
     this.agoraToken,
     this.hostUid,
+    this.isHostSpeaking    = false,
+    this.isScreenSharing   = false,
+    this.screenShareUid,
+    this.partyVideoUrl,
+    this.videoPosition     = 0,
+    this.videoIsPlaying    = false,
+    this.videoSyncTimestamp,
+    this.videoBoxOffset    = const Offset(16, 100),
+    this.chatVisible      = true,
+    this.seatEmojis       = const {},
     this.isBanned           = false,
     this.banInfo,
     this.userCoinBalance    = 0,
@@ -181,6 +202,18 @@ class LiveRoomState {
     String?       channelId,
     String?       agoraToken,
     int?          hostUid,
+    bool?         isHostSpeaking,
+    bool?         isScreenSharing,
+    int?          screenShareUid,
+    String?       partyVideoUrl,
+    double?       videoPosition,
+    bool?         videoIsPlaying,
+    int?          videoSyncTimestamp,
+    Offset?       videoBoxOffset,
+    bool          clearScreenShare = false,
+    bool          clearVideo = false,
+    bool?         chatVisible,
+    Map<int, String>? seatEmojis,
     bool?         isBanned,
     BanInfo?      banInfo,
     int?          userCoinBalance,
@@ -240,6 +273,16 @@ class LiveRoomState {
         channelId:          channelId          ?? this.channelId,
         agoraToken:         agoraToken         ?? this.agoraToken,
         hostUid:            hostUid            ?? this.hostUid,
+        isHostSpeaking:      isHostSpeaking     ?? this.isHostSpeaking,
+        isScreenSharing:     clearVideo ? false : (isScreenSharing ?? this.isScreenSharing),
+        screenShareUid:      clearScreenShare ? null : (screenShareUid ?? this.screenShareUid),
+        partyVideoUrl:       clearVideo ? null  : (partyVideoUrl ?? this.partyVideoUrl),
+        videoPosition:       clearVideo ? 0     : (videoPosition ?? this.videoPosition),
+        videoIsPlaying:      clearVideo ? false : (videoIsPlaying ?? this.videoIsPlaying),
+        videoSyncTimestamp:  clearVideo ? null  : (videoSyncTimestamp ?? this.videoSyncTimestamp),
+        videoBoxOffset:      videoBoxOffset     ?? this.videoBoxOffset,
+        chatVisible:        chatVisible        ?? this.chatVisible,
+        seatEmojis:         seatEmojis         ?? this.seatEmojis,
         isBanned:           isBanned           ?? this.isBanned,
         banInfo:            banInfo            ?? this.banInfo,
         userCoinBalance:        userCoinBalance        ?? this.userCoinBalance,

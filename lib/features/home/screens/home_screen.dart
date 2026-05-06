@@ -346,7 +346,8 @@ class _RoomGrid extends StatelessWidget {
                               extra: {'rooms': allRooms},
                             );
                           } else {
-                            context.push('/live/${room.id}');
+                            context.push('/live/${room.id}',
+                              extra: {'thumbnailUrl': room.thumbnailUrl});
                           }
                         },
                       );
@@ -875,7 +876,8 @@ class _SearchSheetState extends State<_SearchSheet> {
                       return GestureDetector(
                         onTap: () {
                           Navigator.pop(context);
-                          context.push('/live/${room.id}');
+                          context.push('/live/${room.id}',
+                            extra: {'thumbnailUrl': room.thumbnailUrl});
                         },
                         child: Container(
                           margin:  const EdgeInsets.only(bottom: 10),

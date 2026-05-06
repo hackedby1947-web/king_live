@@ -254,6 +254,31 @@ class RealtimeService {
     });
   }
 
+  void sendVideoPlay(String roomId, String videoUrl, double position) =>
+      _send({'type': 'video.play', 'room_id': roomId, 'video_url': videoUrl, 'position': position});
+
+  void sendVideoPause(String roomId, double position) =>
+      _send({'type': 'video.pause', 'room_id': roomId, 'position': position});
+
+  void sendVideoSeek(String roomId, double position) =>
+      _send({'type': 'video.seek', 'room_id': roomId, 'position': position});
+
+  void sendVideoStop(String roomId) =>
+      _send({'type': 'video.stop', 'room_id': roomId});
+
+  void sendScreenShare(String roomId, bool sharing, String? youtubeUrl) {
+    _send({
+      'type':        'screen.share',
+      'room_id':     roomId,
+      'sharing':     sharing,
+      'youtube_url': youtubeUrl,
+    });
+  }
+
+  void sendSeatEmoji(String roomId, int emojiIndex) {
+    _send({'type': 'seat.emoji', 'room_id': roomId, 'emoji_index': emojiIndex});
+  }
+
   void sendBgChange(String roomId, String bgUrl) {
     _send({'type': 'room.bg_change', 'room_id': roomId, 'bg_url': bgUrl});
   }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -33,6 +34,7 @@ class _LiveRoomFeedScreenState extends State<LiveRoomFeedScreen> {
   bool           _loadMore = false;
   bool           _hasMore  = true;
   int            _page     = 1;
+  Timer?         _pageDebounce;
 
   @override
   void initState() {
@@ -64,10 +66,16 @@ class _LiveRoomFeedScreenState extends State<LiveRoomFeedScreen> {
 
     _pageCtrl = PageController(initialPage: _current);
     _loadMore = false;
+
+    // Preload adjacent images after first frame
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _precacheAdjacent(_current);
+    });
   }
 
   @override
   void dispose() {
+    _pageDebounce?.cancel();
     _pageCtrl.dispose();
     super.dispose();
   }
@@ -88,9 +96,28 @@ class _LiveRoomFeedScreenState extends State<LiveRoomFeedScreen> {
   }
 
   void _onPageChanged(int index) {
-    setState(() => _current = index);
-    // Load more when near end
+    // Debounce — wait 150ms before treating page as settled
+    _pageDebounce?.cancel();
+    _pageDebounce = Timer(const Duration(milliseconds: 150), () {
+      if (mounted) {
+        setState(() => _current = index);
+        _precacheAdjacent(index);
+      }
+    });
+    // Load more when near end (no debounce needed)
     if (index >= _rooms.length - 3) _fetchMore();
+  }
+
+  /// Preload prev and next room thumbnails into Flutter image cache.
+  /// When user swipes, _ConnectingScreen renders instantly from cache.
+  void _precacheAdjacent(int index) {
+    final toPreload = <int>[index - 1, index + 1];
+    for (final i in toPreload) {
+      if (i < 0 || i >= _rooms.length) continue;
+      final url = _rooms[i].thumbnailUrl;
+      if (url == null || url.isEmpty) continue;
+      precacheImage(NetworkImage(url), context);
+    }
   }
 
   @override
@@ -196,9 +223,10 @@ class _FeedRoomPageState extends State<_FeedRoomPage> {
   Widget build(BuildContext context) {
     // Render the full LiveRoomScreen but without host controls
     return LiveRoomScreen(
-      roomId:  widget.room.id,
-      isHost:  false,
-      feedMode: true,  // hides go-live button, shows swipe hint
+      roomId:           widget.room.id,
+      isHost:           false,
+      feedMode:         true,
+      hostThumbnailUrl: widget.room.thumbnailUrl,
     );
   }
 }

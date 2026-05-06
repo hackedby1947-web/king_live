@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
+import 'package:dexo_live/core/api/api_client.dart';
+import 'package:dexo_live/core/di/injection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -12,9 +14,12 @@ import '../../../core/models/gift_animation.dart';
 import '../../../core/models/pk_session.dart';
 import '../../../core/models/realtime_event.dart';
 import '../../../core/models/room_seat.dart';
+import 'package:dio/dio.dart';
 import '../../../core/services/agora_service.dart';
 import '../../../core/services/beauty_service.dart';
 import '../../../core/services/realtime_service.dart';
+import '../widgets/audio_seat_board.dart' show kSeatEmojis;
+import '../../party_video/party_video_api.dart';
 
 part 'live_room_event.dart';
 part 'live_room_state.dart';
@@ -25,7 +30,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   final GiftApi         _giftApi;
   final AgoraService    _agora;
 
-  final BeautyService _beauty = BeautyService();
+  final BeautyService  _beauty    = BeautyService();
+  final PartyVideoApi  _videoApi  = PartyVideoApi(client: getIt<ApiClient>());
 
   AgoraService    get agora    => _agora;
   BeautyService   get beauty   => _beauty;
@@ -36,7 +42,10 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   List<CallParticipant>                _pendingCallParticipants = [];
   Timer? _heartbeatTimer;
   Timer? _viewerCountTimer;
-  bool   _roomJoinSent = false;
+  bool   _roomJoinSent  = false;
+  bool   _joinCancelled = false; // set true when LeaveRoomEvent fires mid-join
+  String? _previousRoomId;
+  CancelToken _cancelToken = CancelToken(); // cancelled on leave to free connection pool      // room we were in before this join (for deferred WS leave)
 
   LiveRoomBloc({
     required RealtimeService realtime,
@@ -77,11 +86,33 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     on<FollowHostEvent>(_onFollowHost);
     on<ToggleCameraEvent>(_onToggleCamera);
     on<SwitchCameraEvent>(_onSwitchCamera);
+    on<SendSeatEmojiEvent>(_onSendSeatEmoji);
+    on<SeatEmojiClearEvent>((e, emit) {
+      final updated = Map<int, String>.from(state.seatEmojis)..remove(e.seatIndex);
+      emit(state.copyWith(seatEmojis: updated));
+    });
+    on<ToggleChatVisibilityEvent>((_, emit) =>
+        emit(state.copyWith(chatVisible: !state.chatVisible)));
+    on<ToggleScreenShareEvent>(_onToggleScreenShare);
+    on<PlayPartyVideoEvent>(_onPlayVideo);
+    on<PausePartyVideoEvent>(_onPauseVideo);
+    on<ResumePartyVideoEvent>(_onResumeVideo);
+    on<SeekPartyVideoEvent>(_onSeekVideo);
+    on<StopPartyVideoEvent>(_onStopVideo);
+    on<VideoPositionUpdateEvent>((e, emit) =>
+        emit(state.copyWith(videoPosition: e.position)));
+    on<SetYoutubeUrlEvent>((e, emit) => emit(state.copyWith(partyVideoUrl: e.url)));
+    on<UpdateVideoBoxOffsetEvent>((e, emit) =>
+        emit(state.copyWith(videoBoxOffset: e.offset)));
   }
 
   // ── Join ──────────────────────────────────────────────────────────────────
 
   Future<void> _onJoin(JoinRoomEvent e, Emitter<LiveRoomState> emit) async {
+    // Reset cancellation flag and create fresh cancel token for this join
+    _joinCancelled = false;
+    _cancelToken   = CancelToken();
+
     emit(state.copyWith(
       isLoading: true,
       roomId:    e.roomId,
@@ -92,24 +123,15 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     _roomJoinSent = false;
     _eventSub = _realtime.events.listen((ev) {
       add(RealtimeEventReceived(ev));
-      // Re-join only on genuine reconnect — not the initial connect event
       if (ev.type == 'connected' && state.roomId.isNotEmpty && _roomJoinSent) {
         _realtime.joinRoom(state.roomId);
       }
     });
 
-    if (!_realtime.isConnected) {
-      await _realtime.events
-          .where((ev) => ev.type == 'connected')
-          .first
-          .timeout(
-            const Duration(seconds: 8),
-            onTimeout: () => RealtimeEvent.error('WS timeout'),
-          );
-    }
-
-    _realtime.joinRoom(e.roomId);
-    _roomJoinSent = true;
+    // Store previous room — WS leave/join happens AFTER Agora joins
+    // This prevents leaving the old WS room before the user is fully on the new one
+    _previousRoomId = state.roomId.isNotEmpty ? state.roomId : null;
+    // Do NOT send room.join yet — deferred until after Agora joins successfully
 
     Future.microtask(() async {
       try {
@@ -138,8 +160,17 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     });
 
     try {
-      final roomData = await _roomApi.getRoom(e.roomId);
-      final gifts    = await _giftApi.getGifts();
+      final roomData = await _roomApi.getRoom(e.roomId, cancelToken: _cancelToken);
+
+      // Check if user swiped away while we were fetching
+      if (_joinCancelled || isClosed) return;
+
+      // Use cached gifts if already loaded — gifts never change per session
+      final gifts = state.availableGifts.isNotEmpty
+          ? state.availableGifts
+          : await _giftApi.getGifts();
+
+      if (_joinCancelled || isClosed) return;
       final roomJson = roomData['room'] as Map<String, dynamic>;
       final type     = _parseType(roomJson['type'] as String? ?? 'video');
       final seats    = List.generate(
@@ -174,7 +205,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         seats:               initialSeats,
         currentUserId:       roomData['current_user_id'].toString(),
         isFollowingHost:     roomData['is_following'] as bool? ?? false,
-        currentBgUrl:        roomData['current_bg_url'] as String?,
+        currentBgUrl: (roomData['current_bg_url'] as String?) ?? state.currentBgUrl,
         currentUsername:     roomData['current_username']  as String? ?? '',
         currentUserAvatar:   roomData['current_user_avatar'] as String?,
         userCoinBalance:     roomData['user_coin_balance']     as int? ?? 0,
@@ -216,6 +247,15 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         }
       };
       _agora.onUserSpeaking = (uid) {
+        // Check if host is speaking
+        if (uid == state.hostUid) {
+          emit(state.copyWith(isHostSpeaking: true));
+          Future.delayed(const Duration(milliseconds: 800), () {
+            if (!isClosed) emit(state.copyWith(isHostSpeaking: false));
+          });
+          return;
+        }
+        // Check seat participants
         final seats = List<RoomSeat>.from(state.seats);
         for (var i = 0; i < seats.length; i++) {
           final seat = seats[i];
@@ -226,8 +266,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
             emit(state.copyWith(seats: seats));
             Future.delayed(const Duration(milliseconds: 600), () {
               if (!isClosed) {
-                final resetSeats   = List<RoomSeat>.from(state.seats);
-                final currentSeat  = resetSeats[i];
+                final resetSeats  = List<RoomSeat>.from(state.seats);
+                final currentSeat = resetSeats[i];
                 if (currentSeat.agoraUid == uid) {
                   resetSeats[i] = currentSeat.copyWith(isSpeaking: false);
                   emit(state.copyWith(seats: resetSeats));
@@ -240,6 +280,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       };
 
       if (token != null && channel != null) {
+        // Final cancellation check before Agora join
+        if (_joinCancelled || isClosed) return;
         debugPrint('[LiveRoomBloc] 🔑 Token: $token');
         debugPrint('[LiveRoomBloc] 📡 Channel: $channel');
         debugPrint('[LiveRoomBloc] 👤 UID: $uid  isHost: ${e.isHost}');
@@ -249,11 +291,43 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           uid:       uid,
           isHost:    e.isHost,
         );
+
+        // ── Agora joined — NOW switch WS rooms ──────────────────────────────
+        // User is fully on the new stream. Leave old WS room and join new one.
+        if (!_joinCancelled && !isClosed) {
+          // Leave old room first
+          if (_previousRoomId != null && _previousRoomId != e.roomId) {
+            _realtime.leaveRoom(_previousRoomId!);
+            debugPrint('[LiveRoomBloc] WS left old room: $_previousRoomId');
+          }
+          _previousRoomId = null;
+
+          // Join new room
+          if (_realtime.isConnected) {
+            _realtime.joinRoom(e.roomId);
+            _roomJoinSent = true;
+            debugPrint('[LiveRoomBloc] WS joined new room: ${e.roomId}');
+          } else {
+            _realtime.events
+                .where((ev) => ev.type == 'connected')
+                .first
+                .timeout(const Duration(seconds: 8),
+                    onTimeout: () => RealtimeEvent.error('WS timeout'))
+                .then((_) {
+              if (!_joinCancelled && !isClosed) {
+                _realtime.joinRoom(e.roomId);
+                _roomJoinSent = true;
+              }
+            });
+          }
+        }
       } else {
         debugPrint('[LiveRoomBloc] ❌ Cannot join — token=$token channel=$channel');
       }
     } catch (err) {
-      // FIX 1: If room is ended/not found → show stream ended screen
+      // Ignore cancellation — user swiped away intentionally
+      if (err is DioException && err.type == DioExceptionType.cancel) return;
+
       final msg = err.toString().toLowerCase();
       if (msg.contains('ended') || msg.contains('404') ||
           msg.contains('not found') || msg.contains('has ended')) {
@@ -267,28 +341,40 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   // ── Leave ─────────────────────────────────────────────────────────────────
 
   Future<void> _onLeave(LeaveRoomEvent e, Emitter<LiveRoomState> emit) async {
+    // Cancel any in-progress join immediately — frees Dio connection pool
+    _joinCancelled = true;
+    _cancelToken.cancel('room_left');
+
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _viewerCountTimer?.cancel();
     _viewerCountTimer = null;
 
+    // Cancel event subscription IMMEDIATELY — critical for feed mode.
+    // The 200ms delay was causing old bloc to still receive WS events
+    // while the new room's bloc was already joining. This caused gifts/chat
+    // to route to the wrong room on the server.
+    _eventSub?.cancel();
+    _eventSub = null;
+
     if (state.isHost) {
       try {
-        // End room via API first — this triggers server to broadcast room.ended
-        // to all viewers BEFORE we disconnect from WS
         final result = await _roomApi.endRoom(e.roomId);
         final reward = result['diamond_reward'] as int? ?? 0;
         if (reward > 0) emit(state.copyWith(diamondReward: reward));
       } catch (_) {}
-      // Small delay to allow server to broadcast room.ended to all viewers
       await Future.delayed(const Duration(milliseconds: 500));
     }
 
-    // Leave room WS channel then cancel subscription
-    _realtime.leaveRoom(e.roomId);
-    await Future.delayed(const Duration(milliseconds: 200));
-    _eventSub?.cancel();
-    _eventSub = null;
+    // Send WS leave only if we successfully joined WS
+    // (_roomJoinSent = true means we actually sent room.join to server)
+    if (_roomJoinSent) {
+      _realtime.leaveRoom(e.roomId);
+      debugPrint('[LiveRoomBloc] WS leave sent for ${e.roomId}');
+    }
+    _roomJoinSent  = false;
+    _previousRoomId = null;
+
     await _agora.dispose();
   }
 
@@ -299,6 +385,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   }
 
   void _onRemoteJoined(AgoraRemoteUserJoinedEvent e, Emitter<LiveRoomState> emit) {
+    // Screen share for audio board is now WebView-based (no Agora video track)
+    // So we don't set screenShareUid here anymore
     if (state.roomType == RoomType.video) {
       if (e.uid == state.hostUid) {
         emit(state.copyWith(remoteHostUid: e.uid, remoteHostCameraOff: false));
@@ -313,6 +401,10 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   }
 
   void _onRemoteLeft(AgoraRemoteUserLeftEvent e, Emitter<LiveRoomState> emit) {
+    if (state.screenShareUid == e.uid) {
+      emit(state.copyWith(clearScreenShare: true));
+      return;
+    }
     if (state.remoteHostUid == e.uid) {
       emit(state.copyWith(remoteHostUid: null));
     }
@@ -533,7 +625,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
       case 'seat.response':
         emit(state.copyWith(seatRequestPending: false));
-        if (ev.data['accepted'] == true) _agora.setClientRole(true);
+        if (ev.data['accepted'] == true) _agora.setClientRole(true, publishCamera: false);
 
       case 'pk.invite':
         if (!state.isHost) {
@@ -646,9 +738,12 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         final updatedParts = state.callParticipants
             .where((p) => p.userId != leftUserId).toList();
         final meShouldLeave = leftUserId == state.currentUserId;
+        // Emit updated participants FIRST so host's callParticipants count is immediately correct
         emit(state.copyWith(
           callParticipants: updatedParts,
           isMeInCall: meShouldLeave ? false : state.isMeInCall,
+          // Reset feedback so host can accept new requests
+          clearCallRequest: meShouldLeave ? false : state.pendingCallRequest != null,
         ));
         if (meShouldLeave) {
           Future.microtask(() async {
@@ -660,7 +755,13 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       case 'call.accepted':
         emit(state.copyWith(
           isMeInCall: true, callRequestPending: false, isCameraOff: true));
-        Future.microtask(() async { await _agora.setClientRole(true); });
+        Future.microtask(() async {
+          // Become broadcaster with mic ON, camera OFF
+          // Camera is off by default — participant taps to turn on
+          await _agora.setClientRole(true, publishCamera: false);
+          // Explicitly mute local video so Agora knows camera is off
+          await _agora.muteLocalVideo(true);
+        });
 
       case 'call.rejected':
         emit(state.copyWith(callRequestPending: false, callFeedback: 'rejected'));
@@ -673,6 +774,55 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         debugPrint('[LiveRoomBloc] agora.error: $errMsg');
         // Show stream ended so user isn't stuck on connecting forever
         emit(state.copyWith(streamEnded: true));
+
+      case 'seat.emoji':
+        final emojiSeatIdx   = ev.data['seat_index']  as int? ?? -1;
+        final emojiIdx       = ev.data['emoji_index'] as int? ?? -1;
+        if (emojiSeatIdx >= -1 && emojiIdx >= 0 && emojiIdx < kSeatEmojis.length) {
+          final emojiChar = kSeatEmojis[emojiIdx];
+          final updated   = Map<int, String>.from(state.seatEmojis);
+          updated[emojiSeatIdx] = emojiChar;
+          emit(state.copyWith(seatEmojis: updated));
+          Future.delayed(const Duration(milliseconds: 2500), () {
+            if (!isClosed) add(SeatEmojiClearEvent(emojiSeatIdx));
+          });
+        }
+
+      case 'video.play':
+        final playUrl = ev.data['video_url'] as String? ?? '';
+        final playPos = (ev.data['position'] as num?)?.toDouble() ?? 0;
+        final playTs  = ev.data['timestamp'] as int? ?? 0;
+        // Compute adjusted position for network delay (~0.5s average)
+        final adjustedPos = playPos + (playTs > 0
+            ? (DateTime.now().millisecondsSinceEpoch ~/ 1000 - playTs).toDouble()
+            : 0);
+        emit(state.copyWith(
+          partyVideoUrl:      playUrl,
+          videoIsPlaying:     true,
+          videoPosition:      adjustedPos.clamp(0, double.infinity),
+          videoSyncTimestamp: playTs,
+          isScreenSharing:    true,
+        ));
+
+      case 'video.pause':
+        final pausePos = (ev.data['position'] as num?)?.toDouble() ?? state.videoPosition;
+        emit(state.copyWith(videoIsPlaying: false, videoPosition: pausePos));
+
+      case 'video.seek':
+        final seekPos = (ev.data['position'] as num?)?.toDouble() ?? 0;
+        emit(state.copyWith(videoPosition: seekPos));
+
+      case 'video.stop':
+        emit(state.copyWith(clearVideo: true));
+
+      case 'screen.share':
+        final sharing = ev.data['sharing'] as bool? ?? false;
+        final url     = ev.data['youtube_url'] as String?;
+        if (sharing && url != null && url.isNotEmpty) {
+          emit(state.copyWith(isScreenSharing: true, partyVideoUrl: url));
+        } else {
+          emit(state.copyWith(isScreenSharing: false, partyVideoUrl: null));
+        }
 
       case 'room.bg_change':
         emit(state.copyWith(currentBgUrl: ev.data['bg_url'] as String?));
@@ -740,7 +890,33 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           }
         }
 
-        final bgUrl = ev.data['current_bg_url'] as String?;
+        final bgUrl       = ev.data['current_bg_url'] as String?;
+        final screenShare = ev.data['screen_share'] as Map<String, dynamic>?;
+        final ssUrl = screenShare?['youtube_url'] as String?;
+        if (screenShare != null && screenShare['sharing'] == true
+            && ssUrl != null && ssUrl.isNotEmpty) {
+          emit(state.copyWith(isScreenSharing: true, partyVideoUrl: ssUrl));
+        }
+
+        // Late joiner video sync
+        final videoState = ev.data['video_state'] as Map<String, dynamic>?;
+        if (videoState != null && videoState['video_url'] != null) {
+          final vsUrl  = videoState['video_url'] as String;
+          final vsPos  = (videoState['position'] as num?)?.toDouble() ?? 0;
+          final vsTs   = videoState['timestamp'] as int? ?? 0;
+          final vsPlay = videoState['is_playing'] as bool? ?? false;
+          // Adjust for time elapsed since server recorded position
+          final elapsed   = vsTs > 0
+              ? (DateTime.now().millisecondsSinceEpoch ~/ 1000 - vsTs).toDouble()
+              : 0.0;
+          final syncedPos = vsPlay ? (vsPos + elapsed) : vsPos;
+          emit(state.copyWith(
+            partyVideoUrl:   vsUrl,
+            videoIsPlaying:  vsPlay,
+            videoPosition:   syncedPos.clamp(0, double.infinity),
+            isScreenSharing: true,
+          ));
+        }
         emit(state.copyWith(
           viewerCount:      vc ?? state.viewerCount,
           seats:            updatedSeats,
@@ -800,6 +976,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       _realtime.deboardSeat(state.roomId, e.seatIndex);
 
   void _onSendChat(SendChatEvent e, Emitter<LiveRoomState> emit) {
+    // Guard: only send if roomId matches current state (prevents wrong-room sends during swipe)
+    if (e.roomId != state.roomId) return;
     _realtime.sendChat(e.roomId, e.message);
     final echo = ChatMessage(
       id:        'local_${DateTime.now().millisecondsSinceEpoch}',
@@ -815,8 +993,11 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     emit(state.copyWith(chatMessages: msgs));
   }
 
-  void _onSendGift(SendGiftEvent e, Emitter<LiveRoomState> emit) =>
-      _realtime.sendGift(e.roomId, e.giftId, e.targetUserId, e.quantity);
+  void _onSendGift(SendGiftEvent e, Emitter<LiveRoomState> emit) {
+    // Guard: only send if roomId matches current state
+    if (e.roomId != state.roomId) return;
+    _realtime.sendGift(e.roomId, e.giftId, e.targetUserId, e.quantity);
+  }
 
   void _onSeatTap(SeatTapEvent e, Emitter<LiveRoomState> emit) {
     if (e.seatIndex >= state.seats.length) return;
@@ -840,6 +1021,83 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
   void _onGiftDone(GiftAnimationDoneEvent e, Emitter<LiveRoomState> emit) =>
       emit(state.copyWith(clearGift: true));
+
+  void _onSendSeatEmoji(SendSeatEmojiEvent e, Emitter<LiveRoomState> emit) {
+    // Find current user's seat index
+    int mySeatIndex = -1;
+    if (state.isHost) {
+      mySeatIndex = -1; // host uses seat index -1 (special host position)
+    } else {
+      for (var i = 0; i < state.seats.length; i++) {
+        if (state.seats[i].userId == state.currentUserId) {
+          mySeatIndex = i;
+          break;
+        }
+      }
+    }
+    if (mySeatIndex == -1 && !state.isHost) return; // not on a seat
+
+    // Show emoji locally immediately — server broadcasts index to others
+    if (e.emojiIndex >= 0 && e.emojiIndex < kSeatEmojis.length) {
+      final emojiChar = kSeatEmojis[e.emojiIndex];
+      final updated   = Map<int, String>.from(state.seatEmojis);
+      updated[mySeatIndex] = emojiChar;
+      emit(state.copyWith(seatEmojis: updated));
+      Future.delayed(const Duration(milliseconds: 2500), () {
+        if (!isClosed) add(SeatEmojiClearEvent(mySeatIndex));
+      });
+    }
+
+    _realtime.sendSeatEmoji(state.roomId, e.emojiIndex);
+  }
+
+  Future<void> _onPlayVideo(PlayPartyVideoEvent e, Emitter<LiveRoomState> emit) async {
+    try {
+      // Deduct play cost
+      final newBalance = await _videoApi.recordPlay(e.videoId);
+      emit(state.copyWith(userCoinBalance: newBalance));
+    } catch (_) {
+      // If deduction fails still try to play — server validates
+    }
+    emit(state.copyWith(
+      partyVideoUrl:   e.videoUrl,
+      videoIsPlaying:  true,
+      videoPosition:   0,
+      isScreenSharing: true,
+    ));
+    _realtime.sendVideoPlay(state.roomId, e.videoUrl, 0);
+  }
+
+  void _onPauseVideo(PausePartyVideoEvent e, Emitter<LiveRoomState> emit) {
+    emit(state.copyWith(videoIsPlaying: false));
+    _realtime.sendVideoPause(state.roomId, state.videoPosition);
+  }
+
+  void _onResumeVideo(ResumePartyVideoEvent e, Emitter<LiveRoomState> emit) {
+    emit(state.copyWith(videoIsPlaying: true));
+    _realtime.sendVideoPlay(state.roomId, state.partyVideoUrl ?? '', state.videoPosition);
+  }
+
+  void _onSeekVideo(SeekPartyVideoEvent e, Emitter<LiveRoomState> emit) {
+    emit(state.copyWith(videoPosition: e.position));
+    _realtime.sendVideoSeek(state.roomId, e.position);
+  }
+
+  void _onStopVideo(StopPartyVideoEvent e, Emitter<LiveRoomState> emit) {
+    emit(state.copyWith(clearVideo: true));
+    _realtime.sendVideoStop(state.roomId);
+  }
+
+  Future<void> _onToggleScreenShare(ToggleScreenShareEvent e, Emitter<LiveRoomState> emit) async {
+    if (!state.isScreenSharing) {
+      // Just set state and broadcast URL — everyone loads WebView locally
+      emit(state.copyWith(isScreenSharing: true));
+      _realtime.sendScreenShare(state.roomId, true, state.partyVideoUrl);
+    } else {
+      emit(state.copyWith(isScreenSharing: false, partyVideoUrl: null));
+      _realtime.sendScreenShare(state.roomId, false, null);
+    }
+  }
 
   Future<void> _onToggleMute(ToggleMuteEvent e, Emitter<LiveRoomState> emit) async {
     final muted = !state.isMuted;
@@ -888,7 +1146,13 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   };
 
   void _onRequestCall(RequestCallJoinEvent e, Emitter<LiveRoomState> emit) {
-    if (state.callParticipants.length >= 3) return;
+    // Let server be the source of truth for call capacity.
+    // We only block locally if we KNOW it's full from server state.
+    // Server will respond with call.full if over limit.
+    if (state.callParticipants.length >= 3) {
+      emit(state.copyWith(callFeedback: 'full'));
+      return;
+    }
     _realtime.sendCallRequest(state.roomId, state.currentUserId);
     emit(state.copyWith(callRequestPending: true));
   }

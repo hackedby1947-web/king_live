@@ -11,11 +11,11 @@ class ApiClient {
       : _storage = storage,
         _dio = Dio(
           BaseOptions(
-            baseUrl: ApiConstants.baseUrl,
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 30),
+            baseUrl:        ApiConstants.baseUrl,
+            connectTimeout: const Duration(seconds: 10),  // reduced from 15
+            receiveTimeout: const Duration(seconds: 15),  // reduced from 30
             headers: {
-              'Accept': 'application/json',
+              'Accept':       'application/json',
               'Content-Type': 'application/json',
             },
           ),
@@ -30,10 +30,14 @@ class ApiClient {
           handler.next(options);
         },
         onError: (error, handler) {
+          // Ignore cancellation errors — these are intentional (swipe away)
+          if (error.type == DioExceptionType.cancel) {
+            handler.reject(error);
+            return;
+          }
           if (error.response?.statusCode == 401) {
             _storage.delete(key: 'auth_token');
           }
-          // Convert DioException to readable message
           final data    = error.response?.data;
           final message = data is Map
               ? (data['message'] as String? ?? error.message ?? 'Request failed')
@@ -50,27 +54,41 @@ class ApiClient {
         },
       ),
       PrettyDioLogger(
-        requestBody: true,
+        requestBody:  true,
         responseBody: false,
-        error: true,
+        error:        true,
       ),
     ]);
   }
 
-  Future<dynamic> get(String path, {Map<String, dynamic>? params}) async {
-    final res = await _dio.get(path, queryParameters: params);
+  Future<dynamic> get(
+    String path, {
+    Map<String, dynamic>? params,
+    CancelToken? cancelToken,
+  }) async {
+    final res = await _dio.get(path,
+        queryParameters: params, cancelToken: cancelToken);
     return res.data;
   }
 
-  Future<dynamic> post(String path, {Object? data}) async {
-    final res = await _dio.post(path, data: data);
+  Future<dynamic> post(
+    String path, {
+    Object? data,
+    CancelToken? cancelToken,
+  }) async {
+    final res = await _dio.post(path, data: data, cancelToken: cancelToken);
     return res.data;
   }
 
-  Future<dynamic> put(String path, {Object? data}) async {
-    final res = await _dio.put(path, data: data);
+  Future<dynamic> put(
+    String path, {
+    Object? data,
+    CancelToken? cancelToken,
+  }) async {
+    final res = await _dio.put(path, data: data, cancelToken: cancelToken);
     return res.data;
   }
 
-  Future<void> delete(String path) => _dio.delete(path);
+  Future<void> delete(String path, {CancelToken? cancelToken}) =>
+      _dio.delete(path, cancelToken: cancelToken);
 }

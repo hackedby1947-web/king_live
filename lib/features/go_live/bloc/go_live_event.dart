@@ -22,4 +22,9 @@ class GoLiveThumbnailPicked extends GoLiveEvent {
   GoLiveThumbnailPicked(this.file);
 }
 
+class GoLiveSeatCountChanged extends GoLiveEvent {
+  final int count;
+  GoLiveSeatCountChanged(this.count);
+}
+
 class GoLiveStartEvent extends GoLiveEvent {}

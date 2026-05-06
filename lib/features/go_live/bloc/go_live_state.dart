@@ -13,6 +13,7 @@ class GoLiveState {
   final String?      createdRoomId;
   final String?      agoraToken;
   final String?      channelId;
+  final int          seatCount;
 
   const GoLiveState({
     this.title        = '',
@@ -25,6 +26,7 @@ class GoLiveState {
     this.createdRoomId,
     this.agoraToken,
     this.channelId,
+    this.seatCount    = 8,
   });
 
   bool get canStart => title.trim().isNotEmpty && status == GoLiveStatus.idle;
@@ -40,6 +42,7 @@ class GoLiveState {
     String?       createdRoomId,
     String?       agoraToken,
     String?       channelId,
+    int?          seatCount,
   }) =>
       GoLiveState(
         title:         title         ?? this.title,
@@ -52,5 +55,6 @@ class GoLiveState {
         createdRoomId: createdRoomId ?? this.createdRoomId,
         agoraToken:    agoraToken    ?? this.agoraToken,
         channelId:     channelId     ?? this.channelId,
+        seatCount:     seatCount     ?? this.seatCount,
       );
 }

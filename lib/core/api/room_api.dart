@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import '../models/live_room.dart';
 import 'api_client.dart';
 
@@ -34,8 +35,8 @@ class RoomApi {
     );
   }
 
-  Future<Map<String, dynamic>> getRoom(String roomId) async {
-    return await _client.get('/rooms/$roomId') as Map<String, dynamic>;
+  Future<Map<String, dynamic>> getRoom(String roomId, {CancelToken? cancelToken}) async {
+    return await _client.get('/rooms/$roomId', cancelToken: cancelToken) as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> createRoom({
