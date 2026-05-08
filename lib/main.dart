@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'features/auth/bloc/auth_bloc.dart';
+//import 'features/auth/bloc/auth_state.dart';
 import 'package:app_links/app_links.dart';
 import 'package:go_router/go_router.dart';
 
@@ -51,7 +53,8 @@ class KingLiveApp extends StatefulWidget {
 }
 
 class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
-  final _appLinks = AppLinks();
+  final _appLinks    = AppLinks();
+  String? _pendingRoomId; // room to join after auth completes
 
   @override
   void initState() {
@@ -101,9 +104,30 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
     if (segments.isNotEmpty && segments[0] == 'live' && segments.length > 1) {
       final roomId = segments[1];
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        AppRouter.navigatorKey.currentContext?.go('/live/\$roomId');
+        final ctx = AppRouter.navigatorKey.currentContext;
+        if (ctx == null) { _pendingRoomId = roomId; return; }
+
+        final authState = ctx.read<AuthBloc>().state;
+        if (authState is AuthAuthenticated) {
+          // Already logged in — navigate immediately
+          ctx.push('/live/$roomId');
+        } else {
+          // Not logged in — save room ID, will navigate after login
+          _pendingRoomId = roomId;
+          debugPrint('[DeepLink] Saved pending room: $roomId — waiting for auth');
+        }
       });
     }
+  }
+
+  void _navigatePendingLink() {
+    if (_pendingRoomId == null) return;
+    final roomId = _pendingRoomId!;
+    _pendingRoomId = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppRouter.navigatorKey.currentContext?.push('/live/$roomId');
+      debugPrint('[DeepLink] Navigating to pending room: $roomId');
+    });
   }
 
   @override
@@ -121,12 +145,19 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
           create: (_) => getIt<ChatBloc>(),
         ),
       ],
-      child: MaterialApp.router(
+      child: BlocListener<AuthBloc, AuthState>(
+          listener: (context, state) {
+            if (state is AuthAuthenticated && _pendingRoomId != null) {
+              _navigatePendingLink();
+            }
+          },
+          child: MaterialApp.router(
         title:                      'King Live Pro',
         debugShowCheckedModeBanner: false,
         theme:                      AppTheme.dark,
         routerConfig:               AppRouter.router,
       ),
+        ),
     );
   }
 }
