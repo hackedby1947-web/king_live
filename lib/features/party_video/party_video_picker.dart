@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:video_player/video_player.dart';
 
 import '../../core/di/injection.dart';
 import '../../core/api/api_client.dart';
@@ -48,16 +47,12 @@ class _PartyVideoPickerModalState extends State<PartyVideoPickerModal>
 
   Future<void> _load() async {
     try {
-      final raw = await getIt<ApiClient>().get('/party-videos');
-      debugPrint('[PartyVideo] raw response: $raw');  // add this
       final result = await _api.myVideos();
-      if (mounted) {
-        setState(() {
+      if (mounted) setState(() {
         _videos     = result.videos;
         _coinBalance = result.coinBalance;
         _loading    = false;
       });
-      }
     } catch (e) {
       if (mounted) setState(() => _loading = false);
     }
@@ -268,13 +263,8 @@ class _UploadTabState extends State<_UploadTab> {
       _error    = null;
     });
 
-    // Get duration
-    try {
-      final ctrl = VideoPlayerController.file(_file!);
-      await ctrl.initialize();
-      setState(() => _duration = ctrl.value.duration.inSeconds);
-      await ctrl.dispose();
-    } catch (_) {}
+    // Skip duration detection — VideoPlayerController steals audio focus
+    // causing Agora to drop during live stream. Duration is optional metadata.
   }
 
   Future<void> _upload() async {
