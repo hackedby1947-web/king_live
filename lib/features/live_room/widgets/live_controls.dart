@@ -27,6 +27,8 @@ class LiveControls extends StatefulWidget {
   final bool          chatVisible;
   final VoidCallback? onScreenShare;
   final bool          isScreenSharing;
+  final VoidCallback? onRandomPkToggle;
+  final bool          isRandomPkEnabled;
 
   const LiveControls({
     super.key,
@@ -56,6 +58,8 @@ class LiveControls extends StatefulWidget {
     this.chatVisible = true,
     this.onScreenShare,
     this.isScreenSharing = false,
+    this.onRandomPkToggle,
+    this.isRandomPkEnabled = false,
   });
 
   @override
@@ -240,6 +244,21 @@ class _ExpandedTray extends StatelessWidget {
       onTap: () { onClose(); ctrl.onToggleChat?.call(); },
       color: ctrl.chatVisible ? Colors.white : Colors.white38,
     ));
+
+    // Random PK toggle (host only)
+    if (ctrl.onRandomPkToggle != null) {
+      add(_Btn(
+        icon:   ctrl.isRandomPkEnabled
+            ? Icons.sports_kabaddi
+            : Icons.sports_kabaddi_outlined,
+        label:  ctrl.isRandomPkEnabled ? 'Stop Search' : 'Random PK',
+        onTap:  () { onClose(); ctrl.onRandomPkToggle!(); },
+        color:  ctrl.isRandomPkEnabled
+            ? const Color(0xFFE74C3C)
+            : const Color(0xFF9B59B6),
+        filled: ctrl.isRandomPkEnabled,
+      ));
+    }
 
     // Share
     add(_Btn(

@@ -11,10 +11,12 @@ import '../../../core/services/agora_service.dart';
 class PkVideoLayer extends StatefulWidget {
   final PkSession    session;
   final AgoraService agora;
-  final String       channelId;
+  final String       channelId;          // current room's channel (own stream)
+  final String?      opponentChannelId;  // opponent's room channel
+  final String?      opponentToken;      // token to subscribe to opponent
   final bool         isHost;
-  final int          localUid;    // current user's Agora UID
-  final int          opponentUid; // opponent's Agora UID in PK channel
+  final int          localUid;           // current user's Agora UID
+  final int          opponentUid;        // opponent host's Agora UID
 
   const PkVideoLayer({
     super.key,
@@ -24,6 +26,8 @@ class PkVideoLayer extends StatefulWidget {
     required this.isHost,
     required this.localUid,
     required this.opponentUid,
+    this.opponentChannelId,
+    this.opponentToken,
   });
 
   @override
@@ -92,7 +96,8 @@ class _PkVideoLayerState extends State<PkVideoLayer> {
                     color:    const Color(0xFFFFD700),
                     isWinner: isEnded && session.winnerRoomId == session.roomAId,
                     isLoser:  isEnded && session.winnerRoomId != session.roomAId,
-                    video:    _videoForUid(session.roomAAgoraUid),
+                    video:    _videoForUid(session.roomAAgoraUid,
+                        isOpponent: session.roomAAgoraUid == widget.opponentUid),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -104,7 +109,8 @@ class _PkVideoLayerState extends State<PkVideoLayer> {
                     color:    const Color(0xFF3498DB),
                     isWinner: isEnded && session.winnerRoomId == session.roomBId,
                     isLoser:  isEnded && session.winnerRoomId != session.roomBId,
-                    video:    _videoForUid(session.roomBAgoraUid),
+                    video:    _videoForUid(session.roomBAgoraUid,
+                        isOpponent: session.roomBAgoraUid == widget.opponentUid),
                   ),
                 ),
               ],
@@ -185,12 +191,22 @@ class _PkVideoLayerState extends State<PkVideoLayer> {
     );
   }
 
-  /// Local camera for self, remote for everyone else.
-  /// Checks localUid regardless of isHost — works for both original host
-  /// AND the viewer who was promoted to co-broadcaster in the PK channel.
-  Widget? _videoForUid(int agoraUid) {
+  /// Left side (my room host): use main channel
+  /// Right side (opponent): use opponent's channel
+  Widget? _videoForUid(int agoraUid, {bool isOpponent = false}) {
     if (!widget.agora.isInitialized) return null;
     if (agoraUid == widget.localUid) return widget.agora.localVideoView();
+
+    // Opponent stream — use their channel
+    if (isOpponent) {
+      final ch = widget.opponentChannelId;
+      if (ch != null && ch.isNotEmpty) {
+        return widget.agora.remoteVideoView(agoraUid, ch);
+      }
+      return null;
+    }
+
+    // Own room remote stream
     if (widget.channelId.isNotEmpty) {
       return widget.agora.remoteVideoView(agoraUid, widget.channelId);
     }

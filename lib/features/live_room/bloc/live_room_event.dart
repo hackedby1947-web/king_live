@@ -183,3 +183,32 @@ class VideoPositionUpdateEvent extends LiveRoomEvent {
   final double position;
   VideoPositionUpdateEvent(this.position);
 }
+
+/// Dispatched by the screen to tell the bloc when the host goes in/out of background.
+/// Used to suppress false room.ended events caused by transient WS disconnects.
+class SetHostBackgroundEvent extends LiveRoomEvent {
+  final bool isInBackground;
+  SetHostBackgroundEvent(this.isInBackground);
+}
+
+/// Dispatched when the host resumes from background.
+/// Hits the room API to check if the server ended the room during the background
+/// period (long suspend). If ended → shows the dialog. If still live → clears
+/// the background flag and carries on. This replaces the blind 5-second timer.
+class VerifyRoomStillLiveEvent extends LiveRoomEvent {
+  final String roomId;
+  VerifyRoomStillLiveEvent(this.roomId);
+}
+
+class StartRandomPkSearchEvent extends LiveRoomEvent {}
+class StopRandomPkSearchEvent extends LiveRoomEvent {}
+class RandomPkInviteReceivedEvent extends LiveRoomEvent {
+  final Map<String, dynamic> invite;
+  RandomPkInviteReceivedEvent(this.invite);
+}
+
+class RespondPkInviteEvent extends LiveRoomEvent {
+  final String pkSessionId;
+  final bool   accepted;
+  RespondPkInviteEvent({required this.pkSessionId, required this.accepted});
+}

@@ -1,16 +1,21 @@
+import '../../../core/models/pk_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../bloc/live_room_bloc.dart';
 
 class GiftPanel extends StatefulWidget {
-  final String roomId;
-  final int hostUserId;
+  final String    roomId;
+  final int       hostUserId;
+  final PkSession? pkSession;
+  final String?   currentRoomId;
 
   const GiftPanel({
     super.key,
     required this.roomId,
     required this.hostUserId,
+    this.pkSession,
+    this.currentRoomId,
   });
 
   @override
@@ -104,6 +109,23 @@ class _GiftPanelState extends State<GiftPanel> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 children: [
 
+                  /// PK MODE — show both battlers
+                  if (widget.pkSession != null) ...[
+                    _buildBroadcaster(
+                      userId: widget.pkSession!.roomAAgoraUid.toString(),
+                      name:   widget.pkSession!.roomAName,
+                      avatar: widget.pkSession!.roomAAvatar,
+                      isHost: true,
+                      badge:  '⚔️ A',
+                    ),
+                    _buildBroadcaster(
+                      userId: widget.pkSession!.roomBAgoraUid.toString(),
+                      name:   widget.pkSession!.roomBName,
+                      avatar: widget.pkSession!.roomBAvatar,
+                      isHost: true,
+                      badge:  '⚔️ B',
+                    ),
+                  ] else ...[
                   /// HOST
                   _buildBroadcaster(
                     userId: widget.hostUserId.toString(),
@@ -122,6 +144,7 @@ class _GiftPanelState extends State<GiftPanel> {
                             name: s.username ?? 'User',
                             avatar: s.avatarUrl,
                           )),
+                  ],
                 ],
               ),
             ),
@@ -310,7 +333,8 @@ class _GiftPanelState extends State<GiftPanel> {
     required String userId,
     required String name,
     String? avatar,
-    bool isHost = false,
+    bool    isHost = false,
+    String? badge,           // e.g. '⚔️ A' for PK mode
   }) {
 
     final selected = _selectedUsers.contains(userId);
@@ -333,6 +357,20 @@ class _GiftPanelState extends State<GiftPanel> {
 
             Stack(
               children: [
+
+                if (badge != null)
+                  Positioned(
+                    top: 0, right: 0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF9B59B6),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(badge,
+                          style: const TextStyle(fontSize: 8, color: Colors.white)),
+                    ),
+                  ),
 
                 Container(
                   decoration: BoxDecoration(

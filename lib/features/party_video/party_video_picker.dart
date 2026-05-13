@@ -328,7 +328,7 @@ class _UploadTabState extends State<_UploadTab> {
           Text('Each play in a party room costs 5,000 coins',
               style: TextStyle(color: Colors.white54, fontSize: 12)),
           SizedBox(height: 4),
-          Text('Video will stream from CDN — no full download for viewers',
+          Text('Stream videos directly to the viewers',
               style: TextStyle(color: Colors.white38, fontSize: 11)),
         ]),
       ),

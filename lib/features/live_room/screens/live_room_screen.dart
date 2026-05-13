@@ -86,11 +86,26 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final bloc = context.read<LiveRoomBloc>();
     if (state == AppLifecycleState.paused) {
+      // Track that the host is in the background so room.ended events caused
+      // by the OS suspending the WS socket are suppressed in the bloc.
+      if (bloc.state.isHost) {
+        bloc.add(SetHostBackgroundEvent(true));
+      }
       if (!bloc.state.isCameraOff) {
         bloc.add(ToggleCameraEvent());
       }
     } else if (state == AppLifecycleState.resumed) {
+      // Reconnect WS first so room.join is sent to the server.
       bloc.realtime.forceReconnect();
+      if (bloc.state.isHost) {
+        // Then verify the room is still live via the REST API.
+        // _onVerifyRoom will clear _isHostInBackground when done:
+        //   • room still live  → clears flag, stream continues normally
+        //   • room ended       → clears flag, sets streamEnded: true → dialog shown
+        // This handles both short backgrounds (transient WS drop, room fine)
+        // and long backgrounds (server timed out and ended the room).
+        bloc.add(VerifyRoomStillLiveEvent(widget.roomId));
+      }
     } else if (state == AppLifecycleState.detached) {
       // App is being killed — if host, end stream cleanly
       if (bloc.state.isHost) {
@@ -113,7 +128,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           p.diamondReward       != c.diamondReward ||
           p.streamEnded         != c.streamEnded ||
           p.pendingPkInvite     != c.pendingPkInvite ||
-          p.pkBlocked           != c.pkBlocked,
+          p.pkBlocked              != c.pkBlocked ||
+          p.pendingRandomPkInvite   != c.pendingRandomPkInvite ||
+          p.levelUpEvent            != c.levelUpEvent,
       listener: (ctx, state) {
         //Pk block check
         // if (state.pkBlocked) {
@@ -130,6 +147,26 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
 
 
         // Seat request popup for host
+        // Level up celebration
+        if (state.levelUpEvent != null &&
+            state.levelUpEvent!.userId.toString() == context.read<LiveRoomBloc>().state.currentUserId) {
+          ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+            content: Row(children: [
+              const Text('🎉 ', style: TextStyle(fontSize: 20)),
+              Text('Level Up! You are now Level ${state.levelUpEvent!.level}',
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            ]),
+            backgroundColor: const Color(0xFF9B59B6),
+            duration: const Duration(seconds: 3),
+            behavior: SnackBarBehavior.floating,
+          ));
+        }
+
+        // Random PK invite dialog
+        if (state.pendingRandomPkInvite != null) {
+          _showRandomPkInviteDialog(ctx, state.pendingRandomPkInvite!);
+        }
+
         final seatReq = state.pendingSeatRequest;
         if (seatReq != null && state.isHost) {
           showDialog(
@@ -233,7 +270,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                   child: ElevatedButton(
                     onPressed: () {
                       Navigator.pop(ctx);
-                      context.go('/home');
+                      // Explicitly leave the room so Agora leaveChannel() is
+                      // awaited in _onLeave before the BlocProvider tears down
+                      // the bloc. Without this, close() was called immediately
+                      // by the route removal and the unawaited agora.dispose()
+                      // left viewers still connected in the Agora channel.
+                      context.read<LiveRoomBloc>().add(LeaveRoomEvent(widget.roomId));
+                      // Small delay so the bloc can process LeaveRoomEvent
+                      // (cancel timers, send WS leave, dispose Agora) before
+                      // GoRouter removes the route and calls bloc.close().
+                      Future.delayed(const Duration(milliseconds: 400), () {
+                        if (context.mounted) context.go('/home');
+                      });
                     },
                     child: const Text('Go Back'),
                   ),
@@ -402,16 +450,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         if (state.roomType == RoomType.video && state.pkSession != null)
           // PK split screen replaces normal video
           PkVideoLayer(
-            session:     state.pkSession!,
-            agora:       ctx.read<LiveRoomBloc>().agora,
-            // Use the shared PK channel (both hosts are in this channel)
-            // Falls back to room channel for viewers
-            channelId:   state.pkChannelId ?? state.channelId ?? '',
-            isHost:      state.isHost,
-            localUid:    int.tryParse(state.currentUserId) ?? 0,
-            opponentUid: state.isHost
-                ? (state.pkOpponentUid ?? state.pkSession!.roomBAgoraUid)
-                : state.pkSession!.roomAAgoraUid,
+            session:            state.pkSession!,
+            agora:              ctx.read<LiveRoomBloc>().agora,
+            channelId:          state.channelId ?? '',
+            opponentChannelId:  state.pkOpponentChannelId,
+            opponentToken:      state.pkOpponentToken,
+            isHost:             state.isHost,
+            localUid:           int.tryParse(state.currentUserId) ?? 0,
+            opponentUid:        state.pkOpponentStreamUid
+                ?? state.pkOpponentUid
+                ?? state.pkSession!.roomBAgoraUid,
           )
         else if (state.roomType == RoomType.video)
           VideoLayer(
@@ -690,7 +738,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             onScreenShare: (state.isHost && state.roomType == RoomType.audioBoard)
                 ? () => PartyVideoPickerModal.show(ctx)
                 : null,
-            isScreenSharing: state.isScreenSharing,
+            isScreenSharing:  state.isScreenSharing,
+            onRandomPkToggle: state.isHost ? () {
+              if (state.isRandomPkEnabled) {
+                ctx.read<LiveRoomBloc>().add(StopRandomPkSearchEvent());
+              } else {
+                ctx.read<LiveRoomBloc>().add(StartRandomPkSearchEvent());
+              }
+            } : null,
+            isRandomPkEnabled: state.isRandomPkEnabled,
             onBackground: (state.isHost && (state.roomType == RoomType.audioBoard || state.roomType == RoomType.audio))
                 ? () => showModalBottomSheet(
                     context:            ctx,
@@ -803,26 +859,21 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
   }
 
   void _openGifts(BuildContext ctx, LiveRoomState state) {
-    // For host: gift the other PK opponent's host uid
-    // For viewer: gift the room's host
-    // For host not in PK: gifting disabled (no target) — actually allow gifting other host in PK
     final hostId = (state.host?['id'] as int?) ?? 0;
-    // If viewing someone else's stream, hostId is correct
-    // If host, they can't gift themselves — target is 0 (will be ignored)
-    // Actually for host gifting during non-PK: use the remote host UID if available
-    // In audio party, host can gift anyone — use hostId as target (room owner)
-    // For viewers, gift the room host
-    // For host in video PK, gift opponent
+
+    // During PK — show both battlers in gift panel
+    final isPk = state.pkSession != null;
     int targetId;
+
     if (state.roomType == RoomType.audioBoard) {
-      // Audio party: always gift the room host (even if you are host, gift goes to room)
       targetId = hostId;
     } else if (state.isHost) {
       targetId = state.remoteHostUid ?? 0;
     } else {
       targetId = hostId;
     }
-    if (targetId == 0) return;
+    if (targetId == 0 && !isPk) return;
+
     showModalBottomSheet(
       context:            ctx,
       backgroundColor:    const Color(0xFF1A0A2E),
@@ -832,7 +883,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
       ),
       builder: (_) => BlocProvider.value(
         value: ctx.read<LiveRoomBloc>(),
-        child: GiftPanel(roomId: widget.roomId, hostUserId: targetId),
+        child: GiftPanel(
+          roomId:       widget.roomId,
+          hostUserId:   targetId,
+          pkSession:    isPk ? state.pkSession : null,
+          currentRoomId: widget.roomId,
+        ),
       ),
     );
   }
@@ -863,6 +919,112 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           ),
         ],
       ),
+    );
+  }
+
+  void _showRandomPkInviteDialog(BuildContext ctx, Map<String, dynamic> invite) {
+    final pkSessionId    = invite['pk_session_id']     as String? ?? '';
+    final challengerName = invite['challenger_name']   as String? ?? 'Unknown';
+    final challengerRoom = invite['challenger_room_id'] as String? ?? '';
+    final avatar         = invite['challenger_avatar'] as String? ?? '';
+
+    showDialog(
+      context:            ctx,
+      barrierDismissible: false,
+      builder: (_) {
+        int _secs = 5;
+        return StatefulBuilder(
+          builder: (ctx2, setState) {
+            // countdown
+            Future.delayed(const Duration(seconds: 1), () {
+              if (ctx2.mounted && _secs > 0) setState(() => _secs--);
+              if (_secs == 0 && ctx2.mounted) {
+                Navigator.pop(ctx2);
+                ctx.read<LiveRoomBloc>().add(StopRandomPkSearchEvent());
+              }
+            });
+            return AlertDialog(
+              backgroundColor: const Color(0xFF1A0A2E),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+              title: const Text('⚔️ PK Battle Invite',
+                  style: TextStyle(color: Colors.white, fontSize: 16)),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                CircleAvatar(
+                  radius: 32,
+                  backgroundImage: avatar.isNotEmpty
+                      ? NetworkImage(avatar) : null,
+                  child: avatar.isEmpty
+                      ? const Icon(Icons.person, color: Colors.white)
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                Text(challengerName,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text('wants to PK battle with you!',
+                    style: const TextStyle(
+                        color: Colors.white54, fontSize: 13)),
+                const SizedBox(height: 16),
+                // Countdown ring
+                Container(
+                  width: 48, height: 48,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: _secs <= 2
+                          ? const Color(0xFFE74C3C)
+                          : const Color(0xFF9B59B6),
+                      width: 3,
+                    ),
+                  ),
+                  child: Center(
+                    child: Text('$_secs',
+                        style: TextStyle(
+                          color: _secs <= 2
+                              ? const Color(0xFFE74C3C)
+                              : Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        )),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text('Auto-reject when timer ends',
+                    style: TextStyle(color: Colors.white24, fontSize: 10)),
+              ]),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx2);
+                    ctx.read<LiveRoomBloc>().add(RespondPkInviteEvent(
+                        pkSessionId: pkSessionId, accepted: false));
+                    ctx.read<LiveRoomBloc>().add(StopRandomPkSearchEvent());
+                  },
+                  child: const Text('Decline',
+                      style: TextStyle(color: Colors.white38)),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    Navigator.pop(ctx2);
+                    // Respond via WS — reuse existing pk.response
+                    ctx.read<LiveRoomBloc>().add(RespondPkInviteEvent(
+                        pkSessionId: pkSessionId, accepted: true));
+                    ctx.read<LiveRoomBloc>().add(StopRandomPkSearchEvent());
+                  },
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF9B59B6)),
+                  child: const Text('Accept ⚔️',
+                      style: TextStyle(color: Colors.white)),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 

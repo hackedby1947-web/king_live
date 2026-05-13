@@ -350,6 +350,37 @@ class AgoraService {
     await _engine?.stopAudioMixing();
   }
 
+  // ── PK opponent stream subscription ─────────────────────────────────────
+  // Subscribe to opponent's channel without leaving the main channel.
+  // Uses a separate RtcConnection for the opponent's channel.
+  // This allows split-screen PK without interrupting the host's own stream.
+  
+  String? _pkOpponentChannelId;
+  String? _pkOpponentToken;
+  int?    _pkOpponentUid;
+
+  String? get pkOpponentChannelId => _pkOpponentChannelId;
+  String? get pkOpponentToken     => _pkOpponentToken;
+  int?    get pkOpponentUid       => _pkOpponentUid;
+
+  void setPkOpponentStream({
+    required String channelId,
+    required String token,
+    required int    uid,
+  }) {
+    _pkOpponentChannelId = channelId;
+    _pkOpponentToken     = token;
+    _pkOpponentUid       = uid;
+    debugPrint('[Agora] PK opponent stream set: channel=$channelId uid=$uid');
+  }
+
+  void clearPkOpponentStream() {
+    _pkOpponentChannelId = null;
+    _pkOpponentToken     = null;
+    _pkOpponentUid       = null;
+    debugPrint('[Agora] PK opponent stream cleared');
+  }
+
   Future<void> leaveChannel() async {
     await _engine?.leaveChannel();
     _inChannel = false;

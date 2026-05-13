@@ -44,6 +44,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   Timer? _viewerCountTimer;
   bool   _roomJoinSent  = false;
   bool   _joinCancelled = false; // set true when LeaveRoomEvent fires mid-join
+  bool   _isHostInBackground = false; // true while host has minimised the app
   String? _previousRoomId;
   CancelToken _cancelToken = CancelToken(); // cancelled on leave to free connection pool      // room we were in before this join (for deferred WS leave)
 
@@ -59,6 +60,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         super(const LiveRoomState()) {
     on<JoinRoomEvent>(_onJoin);
     on<LeaveRoomEvent>(_onLeave);
+    on<SetHostBackgroundEvent>((e, _) => _isHostInBackground = e.isInBackground);
+    on<VerifyRoomStillLiveEvent>(_onVerifyRoom);
     on<AgoraJoinedEvent>(_onAgoraJoined);
     on<AgoraRemoteUserJoinedEvent>(_onRemoteJoined);
     on<AgoraRemoteUserLeftEvent>(_onRemoteLeft);
@@ -82,7 +85,13 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     on<CallToggleCameraEvent>(_onCallToggleCamera);
     on<CallToggleMuteEvent>(_onCallToggleMute);
     on<StartPkSearchEvent>(_onStartPk);
+    on<StartRandomPkSearchEvent>(_onStartRandomPk);
+    on<StopRandomPkSearchEvent>(_onStopRandomPk);
     on<DismissPkInviteEvent>((_, emit) => emit(state.copyWith(clearPkInvite: true)));
+    on<RespondPkInviteEvent>((e, emit) {
+      _realtime.respondPk(e.pkSessionId, e.accepted);
+      emit(state.copyWith(clearRandomPkInvite: true));
+    });
     on<FollowHostEvent>(_onFollowHost);
     on<ToggleCameraEvent>(_onToggleCamera);
     on<SwitchCameraEvent>(_onSwitchCamera);
@@ -378,6 +387,28 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     await _agora.dispose();
   }
 
+  // ── Verify room still live after background resume ────────────────────────
+
+  Future<void> _onVerifyRoom(VerifyRoomStillLiveEvent e, Emitter<LiveRoomState> emit) async {
+    try {
+      final room = await _roomApi.getRoom(e.roomId);
+      final status = room['status'] as String? ?? 'live';
+      if (status == 'ended') {
+        debugPrint('[LiveRoomBloc] Room confirmed ended by server after long background — showing dialog');
+        emit(state.copyWith(streamEnded: true));
+      } else {
+        debugPrint('[LiveRoomBloc] Room still live after background resume ✓');
+      }
+    } catch (err) {
+      // 404 or network error — treat as ended so the host isn't stuck
+      debugPrint('[LiveRoomBloc] Room verify failed ($err) — treating as ended');
+      emit(state.copyWith(streamEnded: true));
+    } finally {
+      // Always clear the flag here — verification is the single owner of this
+      _isHostInBackground = false;
+    }
+  }
+
   // ── Agora callbacks ───────────────────────────────────────────────────────
 
   void _onAgoraJoined(AgoraJoinedEvent e, Emitter<LiveRoomState> emit) {
@@ -627,6 +658,25 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         emit(state.copyWith(seatRequestPending: false));
         if (ev.data['accepted'] == true) _agora.setClientRole(true, publishCamera: false);
 
+      case 'pk.random_invite':
+        // Server found a matching host for random PK — show 5s timer dialog
+        if (state.isHost && state.isRandomPkEnabled) {
+          emit(state.copyWith(
+            pendingRandomPkInvite: Map<String, dynamic>.from(ev.data),
+          ));
+          // Auto-reject after 5 seconds
+          final inviteId = (ev.data['pk_session_id'] as String?) ?? '';
+          Future.delayed(const Duration(seconds: 5), () {
+            if (!isClosed && state.pendingRandomPkInvite != null) {
+              // Auto-decline — tell server to move to next candidate
+              if (inviteId.isNotEmpty) {
+                _realtime.respondPk(inviteId, false);
+              }
+              emit(state.copyWith(clearRandomPkInvite: true));
+            }
+          });
+        }
+
       case 'pk.invite':
         if (!state.isHost) {
           emit(state.copyWith(
@@ -635,33 +685,81 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         }
 
       case 'pk.running':
-        emit(state.copyWith(pkBlocked: true));
+        // Audience joining a room where PK is already running
+        // Build a PkSession from the running data and join the PK channel
+        final runningSession = PkSession.fromJson(ev.data);
+        emit(state.copyWith(
+          pkBlocked:   true,
+          pkSession:   runningSession,
+          pkChannelId: runningSession.pkChannelId,
+        ));
+
+        // Set opponent stream for split screen — no channel switching needed
+        // Left side: current room's host (already subscribed via main channel)
+        // Right side: opponent host via their channel
+        final opponentChannelId = ev.data['opponent_channel_id'] as String? ?? '';
+        final opponentToken     = ev.data['opponent_token']      as String? ?? '';
+        final opponentUid       = ev.data['opponent_uid']        as int?    ?? 0;
+        if (opponentChannelId.isNotEmpty) {
+          emit(state.copyWith(
+            pkOpponentChannelId: opponentChannelId,
+            pkOpponentToken:     opponentToken,
+            pkOpponentStreamUid: opponentUid,
+          ));
+          _agora.setPkOpponentStream(
+            channelId: opponentChannelId,
+            token:     opponentToken,
+            uid:       opponentUid,
+          );
+        }
         break;
 
       case 'pk.full':
         emit(state.copyWith(clearPkInvite: true));
 
       case 'pk.join_channel':
-        final pkChannelId = ev.data['pk_channel_id'] as String? ?? '';
-        final agoraToken  = ev.data['agora_token']   as String? ?? '';
-        final agoraUid    = ev.data['agora_uid']     as int?    ?? 0;
-        final opponentUid = ev.data['opponent_uid']  as int?    ?? 0;
-        emit(state.copyWith(pkChannelId: pkChannelId, pkOpponentUid: opponentUid));
-        Future.microtask(() async {
-          await _agora.leaveChannel();
-          await _agora.joinChannel(
-            token: agoraToken, channelId: pkChannelId,
-            uid: agoraUid, isHost: true,
-          );
-        });
+        // Host stays on their own channel — just set the opponent stream info
+        // The split screen will subscribe to opponent's channel via AgoraVideoView.remote
+        final opponentChannelId = ev.data['opponent_channel_id'] as String? ?? '';
+        final opponentToken     = ev.data['opponent_token']      as String? ?? '';
+        final opponentUid       = ev.data['opponent_uid']        as int?    ?? 0;
+        emit(state.copyWith(
+          pkOpponentChannelId: opponentChannelId,
+          pkOpponentToken:     opponentToken,
+          pkOpponentStreamUid: opponentUid,
+          pkOpponentUid:       opponentUid,
+        ));
+        _agora.setPkOpponentStream(
+          channelId: opponentChannelId,
+          token:     opponentToken,
+          uid:       opponentUid,
+        );
 
       case 'pk.started':
         final pkSession = PkSession.fromJson(ev.data);
-        final pkCh = ev.data['pk_channel_id'] as String?;
+        final pkCh      = ev.data['pk_channel_id'] as String?;
         emit(state.copyWith(
           pkSession:   pkSession,
           pkChannelId: pkCh ?? state.pkChannelId,
+          pkBlocked:   true,
         ));
+
+        // Set opponent stream info — no channel switching
+        final pkOpponentCh  = ev.data['opponent_channel_id'] as String? ?? '';
+        final pkOpponentTok = ev.data['opponent_token']      as String? ?? '';
+        final pkOpponentUid = ev.data['opponent_uid']        as int?    ?? 0;
+        if (pkOpponentCh.isNotEmpty) {
+          emit(state.copyWith(
+            pkOpponentChannelId: pkOpponentCh,
+            pkOpponentToken:     pkOpponentTok,
+            pkOpponentStreamUid: pkOpponentUid,
+          ));
+          _agora.setPkOpponentStream(
+            channelId: pkOpponentCh,
+            token:     pkOpponentTok,
+            uid:       pkOpponentUid,
+          );
+        }
 
       case 'pk.scores':
         if (state.pkSession != null) {
@@ -692,7 +790,11 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         }
 
       case 'pk.clear':
-        if (state.channelId != null && state.agoraToken != null) {
+        // Just clear opponent stream — main channel was never left
+        _agora.clearPkOpponentStream();
+        emit(state.copyWith(clearPk: true, clearPkOpponent: true));
+        if (false && state.channelId != null && state.agoraToken != null) {
+          // dead code — kept for reference only
           final channelId = state.channelId!;
           final token     = state.agoraToken!;
           final uid       = state.hostUid ?? int.tryParse(state.currentUserId) ?? 0;
@@ -772,8 +874,11 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       case 'agora.error':
         final errMsg = ev.data['message'] as String? ?? 'Stream connection failed';
         debugPrint('[LiveRoomBloc] agora.error: $errMsg');
-        // Show stream ended so user isn't stuck on connecting forever
-        emit(state.copyWith(streamEnded: true));
+        // Do NOT set streamEnded here. Agora errors are often transient
+        // (network blip, background suspend). Only the server's room.ended
+        // event should end the stream. Setting streamEnded on every Agora
+        // error caused the host's "Stream Ended" dialog to appear on minimize,
+        // leading to accidental endRoom() calls.
 
       case 'seat.emoji':
         final emojiSeatIdx   = ev.data['seat_index']  as int? ?? -1;
@@ -824,11 +929,31 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           emit(state.copyWith(isScreenSharing: false, partyVideoUrl: null));
         }
 
+      case 'level.up':
+        final newLvl   = ev.data['new_level'] as int? ?? 0;
+        final lvlUid   = ev.data['user_id']   as int? ?? 0;
+        // If it's the current user, update their level
+        if (lvlUid.toString() == state.currentUserId && newLvl > 0) {
+          emit(state.copyWith(currentUserLevel: newLvl));
+        }
+        // Show level-up celebration in chat overlay
+        emit(state.copyWith(levelUpEvent: LevelUpEvent(userId: lvlUid, level: newLvl)));
+        Future.delayed(const Duration(seconds: 4), () {
+          if (!isClosed) emit(state.copyWith(clearLevelUp: true));
+        });
+
       case 'room.bg_change':
         emit(state.copyWith(currentBgUrl: ev.data['bg_url'] as String?));
 
       case 'room.ended':
-        // FIX 2: Show stream ended to ALL users — not just viewers
+        // If the host receives room.ended while they're in the background,
+        // it's almost certainly caused by the server closing the WS after the
+        // OS suspended the app. Suppress it — the host is reconnecting and
+        // the room should stay alive. Viewers (isHost == false) always see it.
+        if (state.isHost && _isHostInBackground) {
+          debugPrint('[LiveRoomBloc] room.ended suppressed — host is in background (transient WS drop)');
+          break;
+        }
         emit(state.copyWith(streamEnded: true));
 
       case 'mod.kicked':
@@ -1186,6 +1311,16 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
   void _onStartPk(StartPkSearchEvent e, Emitter<LiveRoomState> emit) {}
 
+  void _onStartRandomPk(StartRandomPkSearchEvent e, Emitter<LiveRoomState> emit) {
+    emit(state.copyWith(isRandomPkEnabled: true));
+    _realtime.sendRandomPkToggle(state.roomId, true, state.roomType.name);
+  }
+
+  void _onStopRandomPk(StopRandomPkSearchEvent e, Emitter<LiveRoomState> emit) {
+    emit(state.copyWith(isRandomPkEnabled: false));
+    _realtime.sendRandomPkToggle(state.roomId, false, state.roomType.name);
+  }
+
   void setMusicState(String? trackName, bool playing) {
     emit(state.copyWith(
       currentMusicTrack: trackName,
@@ -1213,11 +1348,14 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   }
 
   @override
-  Future<void> close() {
+  Future<void> close() async {
     _heartbeatTimer?.cancel();
     _viewerCountTimer?.cancel();
     _eventSub?.cancel();
-    _agora.dispose();
+    // Await dispose so leaveChannel() completes before the engine is released.
+    // Without await, the unawaited Future left the Agora channel open, causing
+    // viewers to remain in the channel after pressing "Go Back".
+    await _agora.dispose();
     return super.close();
   }
 }

@@ -254,6 +254,9 @@ class RealtimeService {
     });
   }
 
+  void sendRandomPkToggle(String roomId, bool enabled, String type) =>
+      _send({'type': 'pk.random_toggle', 'room_id': roomId, 'enabled': enabled, 'room_type': type});
+
   void sendVideoPlay(String roomId, String videoUrl, double position) =>
       _send({'type': 'video.play', 'room_id': roomId, 'video_url': videoUrl, 'position': position});
 
@@ -354,8 +357,14 @@ class RealtimeService {
       return;
     }
     _retryCount++;
-    final delay = _reconnectDelay * _retryCount;
-    debugPrint('[WS] Retry $_retryCount in ${delay.inSeconds}s');
+    // Use a much shorter initial delay when we're in a room so we reconnect
+    // before the server's WS-disconnect grace period expires (which would
+    // broadcast room.ended to all viewers). After the first fast retry the
+    // normal exponential backoff resumes.
+    final delay = (_retryCount == 1 && _currentRoomId != null)
+        ? const Duration(milliseconds: 500)
+        : _reconnectDelay * _retryCount;
+    debugPrint('[WS] Retry $_retryCount in ${delay.inMilliseconds}ms');
     _reconnectTimer = Timer(delay, connect);
   }
 

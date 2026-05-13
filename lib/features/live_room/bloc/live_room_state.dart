@@ -1,5 +1,13 @@
-//import 'package:flutter/material.dart';
+
 part of 'live_room_bloc.dart';
+class LevelUpEvent {
+  final int userId;
+  final int level;
+  const LevelUpEvent({required this.userId, required this.level});
+}
+
+//import 'package:flutter/material.dart';
+
 
 enum RoomType { video, audio, audioBoard }
 
@@ -78,7 +86,9 @@ class LiveRoomState {
   final String?      channelId;
   final String?      agoraToken;
   final int?         hostUid;
-  final bool         isHostSpeaking;
+  final int           currentUserLevel;
+  final LevelUpEvent? levelUpEvent;
+  final bool          isHostSpeaking;
   final bool         isScreenSharing;      // video is playing in room
   final int?         screenShareUid;       // unused — kept for compat
   final String?      partyVideoUrl;        // current video URL playing
@@ -99,6 +109,9 @@ class LiveRoomState {
   final bool         callRequestPending;
   final String?      pkChannelId;
   final int?         pkOpponentUid;
+  final String?      pkOpponentChannelId;  // opponent's main room channel
+  final String?      pkOpponentToken;      // token to subscribe to opponent
+  final int?         pkOpponentStreamUid;  // opponent host's agora uid
   final String?      callFeedback;
   final String?      giftError;
   final bool         isFollowingHost;
@@ -111,6 +124,8 @@ class LiveRoomState {
   final bool                   isMusicPlaying;
   final CallRequest?          pendingCallRequest;
   final bool pkBlocked;
+  final bool isRandomPkEnabled;      // host toggled random PK search
+  final Map<String, dynamic>? pendingRandomPkInvite; // incoming random invite
   final int  diamondReward;
   final bool streamEnded; // set when host ends stream with reward
 
@@ -138,6 +153,8 @@ class LiveRoomState {
     this.channelId,
     this.agoraToken,
     this.hostUid,
+    this.currentUserLevel = 1,
+    this.levelUpEvent,
     this.isHostSpeaking    = false,
     this.isScreenSharing   = false,
     this.screenShareUid,
@@ -158,6 +175,9 @@ class LiveRoomState {
     this.beautyEnabled         = false,
     this.callRequestPending    = false,
     this.pkChannelId,
+    this.pkOpponentChannelId,
+    this.pkOpponentToken,
+    this.pkOpponentStreamUid,
     this.pkOpponentUid,
     this.callFeedback,
     this.giftError,
@@ -171,6 +191,8 @@ class LiveRoomState {
     this.isMusicPlaying = false,
     this.pendingCallRequest,
     this.pkBlocked = false,
+    this.isRandomPkEnabled        = false,
+    this.pendingRandomPkInvite,
     this.diamondReward = 0,
     this.streamEnded = false,
   });
@@ -202,6 +224,9 @@ class LiveRoomState {
     String?       channelId,
     String?       agoraToken,
     int?          hostUid,
+    int?          currentUserLevel,
+    LevelUpEvent? levelUpEvent,
+    bool          clearLevelUp = false,
     bool?         isHostSpeaking,
     bool?         isScreenSharing,
     int?          screenShareUid,
@@ -224,6 +249,10 @@ class LiveRoomState {
     bool?         beautyEnabled,
     bool?         callRequestPending,
     String?       pkChannelId,
+    String?       pkOpponentChannelId,
+    String?       pkOpponentToken,
+    int?          pkOpponentStreamUid,
+    bool          clearPkOpponent = false,
     int?          pkOpponentUid,
     String?       callFeedback,
     bool          clearGiftError = false,
@@ -231,7 +260,10 @@ class LiveRoomState {
     bool          clearCallFeedback = false,
     bool?         isFollowingHost,
     Map<String, dynamic>? pendingPkInvite,
-    bool          clearPkInvite = false,
+    bool          clearPkInvite      = false,
+    bool?         isRandomPkEnabled,
+    Map<String, dynamic>? pendingRandomPkInvite,
+    bool          clearRandomPkInvite = false,
     List<CallParticipant>? callParticipants,
     bool?                  isMeInCall,
     bool?                  seatRequestPending,
@@ -247,7 +279,10 @@ class LiveRoomState {
   }) =>
       LiveRoomState(
         roomId:             roomId             ?? this.roomId,
-        pkBlocked:          pkBlocked          ?? this.pkBlocked,
+        pkBlocked:             pkBlocked             ?? this.pkBlocked,
+        isRandomPkEnabled:     isRandomPkEnabled     ?? this.isRandomPkEnabled,
+        pendingRandomPkInvite: clearRandomPkInvite ? null
+                               : (pendingRandomPkInvite ?? this.pendingRandomPkInvite),
         diamondReward:      diamondReward      ?? this.diamondReward,
         streamEnded:        streamEnded        ?? this.streamEnded,
         isHost:             isHost             ?? this.isHost,
@@ -273,6 +308,8 @@ class LiveRoomState {
         channelId:          channelId          ?? this.channelId,
         agoraToken:         agoraToken         ?? this.agoraToken,
         hostUid:            hostUid            ?? this.hostUid,
+        currentUserLevel:    currentUserLevel   ?? this.currentUserLevel,
+        levelUpEvent:        clearLevelUp ? null : (levelUpEvent ?? this.levelUpEvent),
         isHostSpeaking:      isHostSpeaking     ?? this.isHostSpeaking,
         isScreenSharing:     clearVideo ? false : (isScreenSharing ?? this.isScreenSharing),
         screenShareUid:      clearScreenShare ? null : (screenShareUid ?? this.screenShareUid),
@@ -292,7 +329,10 @@ class LiveRoomState {
         currentUserAvatar:  currentUserAvatar  ?? this.currentUserAvatar,
         beautyEnabled:        beautyEnabled        ?? this.beautyEnabled,
         callRequestPending:   callRequestPending   ?? this.callRequestPending,
-        pkChannelId:          pkChannelId          ?? this.pkChannelId,
+        pkChannelId:           pkChannelId           ?? this.pkChannelId,
+        pkOpponentChannelId:   clearPkOpponent ? null : (pkOpponentChannelId ?? this.pkOpponentChannelId),
+        pkOpponentToken:       clearPkOpponent ? null : (pkOpponentToken     ?? this.pkOpponentToken),
+        pkOpponentStreamUid:   clearPkOpponent ? null : (pkOpponentStreamUid ?? this.pkOpponentStreamUid),
         pkOpponentUid:        pkOpponentUid        ?? this.pkOpponentUid,
         callFeedback:         clearCallFeedback ? null : (callFeedback ?? this.callFeedback),
         giftError:            clearGiftError    ? null : (giftError    ?? this.giftError),
