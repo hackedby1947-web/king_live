@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../live_room/widgets/chat_overlay.dart' show getLevelStyle;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -322,21 +323,35 @@ class _ShortProfileSheetState extends State<ShortProfileSheet> {
                   ],
                   const SizedBox(width: 8),
                   // Level badge
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [
-                        Color(0xFF6C3483), Color(0xFF9B59B6)
+                  Builder(builder: (_) {
+                    final lvlStyle = getLevelStyle(user.level);
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color:        lvlStyle.badgeBg,
+                        borderRadius: BorderRadius.circular(10),
+                        boxShadow: [
+                          BoxShadow(
+                            color:      lvlStyle.badgeBg.withOpacity(0.4),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (lvlStyle.emoji != null) ...[
+                          Text(lvlStyle.emoji!,
+                              style: const TextStyle(fontSize: 10)),
+                          const SizedBox(width: 3),
+                        ],
+                        Text('Lv.${user.level}',
+                            style: TextStyle(
+                                color:      lvlStyle.badgeText,
+                                fontSize:   11,
+                                fontWeight: FontWeight.bold)),
                       ]),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text('Lv.${user.level}',
-                        style: const TextStyle(
-                            color:      Colors.white,
-                            fontSize:   11,
-                            fontWeight: FontWeight.bold)),
-                  ),
+                    );
+                  }),
                 ],
               ),
               const SizedBox(height: 2),

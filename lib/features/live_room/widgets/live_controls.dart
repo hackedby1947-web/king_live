@@ -29,6 +29,8 @@ class LiveControls extends StatefulWidget {
   final bool          isScreenSharing;
   final VoidCallback? onRandomPkToggle;
   final bool          isRandomPkEnabled;
+  final VoidCallback? onEmoji;
+  final bool          iAmOnSeat;
 
   const LiveControls({
     super.key,
@@ -60,6 +62,8 @@ class LiveControls extends StatefulWidget {
     this.isScreenSharing = false,
     this.onRandomPkToggle,
     this.isRandomPkEnabled = false,
+    this.onEmoji,
+    this.iAmOnSeat = false,
   });
 
   @override
@@ -244,6 +248,16 @@ class _ExpandedTray extends StatelessWidget {
       onTap: () { onClose(); ctrl.onToggleChat?.call(); },
       color: ctrl.chatVisible ? Colors.white : Colors.white38,
     ));
+
+    // Emoji (seat participants + host in audio board)
+    if (ctrl.onEmoji != null && ctrl.iAmOnSeat) {
+      add(_Btn(
+        icon:  Icons.emoji_emotions_outlined,
+        label: 'Emoji',
+        onTap: () { onClose(); ctrl.onEmoji!(); },
+        color: const Color(0xFFFFD700),
+      ));
+    }
 
     // Random PK toggle (host only)
     if (ctrl.onRandomPkToggle != null) {

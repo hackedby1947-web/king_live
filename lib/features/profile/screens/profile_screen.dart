@@ -225,22 +225,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   flexibleSpace: FlexibleSpaceBar(
                     background: Stack(
                       children: [
-                        // Gradient background covering whole screen area
-                        Positioned.fill(
-                          child: Container(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  Color(0xFF2D0B5E),
-                                  Color(0xFF0F0A1A),
-                                ],
-                                stops: [0.0, 0.7],
-                              ),
-                            ),
-                          ),
-                        ),
+
                         Positioned(
                           top: 0, left: 0, right: 0, bottom: 44,
                           child: _CoverPhoto(

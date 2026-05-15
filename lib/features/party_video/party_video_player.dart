@@ -39,6 +39,11 @@ class _PartyVideoPlayerState extends State<PartyVideoPlayer> {
   Timer? _hideTimer;
   Timer? _positionTimer; // host: broadcasts position every 3s
 
+  // Resizable box dimensions
+  double _w = 240;
+  double _h = 155;
+  static const double _minW = 140, _minH = 90, _maxW = 420, _maxH = 300;
+
   @override
   void initState() {
     super.initState();
@@ -133,15 +138,20 @@ class _PartyVideoPlayerState extends State<PartyVideoPlayer> {
     return Positioned(
       left: widget.offset.dx,
       top:  widget.offset.dy,
-      child: GestureDetector(
-        onPanUpdate: (d) => widget.onDrag(Offset(
-          (widget.offset.dx + d.delta.dx).clamp(0, size.width  - 240),
-          (widget.offset.dy + d.delta.dy).clamp(0, size.height - 160),
-        )),
-        onTap: _toggleControls,
-        child: Container(
-          width:  240,
-          height: 155,
+      child: SizedBox(
+        width: _w, height: _h,
+        child: Stack(clipBehavior: Clip.none, children: [
+
+          // ── Main draggable video box ──────────────────────────────────
+          GestureDetector(
+            onPanUpdate: (d) => widget.onDrag(Offset(
+              (widget.offset.dx + d.delta.dx).clamp(0, size.width  - _w),
+              (widget.offset.dy + d.delta.dy).clamp(0, size.height - _h),
+            )),
+            onTap: _toggleControls,
+            child: Container(
+              width:  _w,
+              height: _h,
           decoration: BoxDecoration(
             color:        Colors.black,
             borderRadius: BorderRadius.circular(12),
@@ -302,6 +312,35 @@ class _PartyVideoPlayerState extends State<PartyVideoPlayer> {
             ),
           ),
         ),
+          ),
+
+          // ── Bottom-right corner resize handle ─────────────────────────
+          Positioned(
+            right: -6, bottom: -6,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanUpdate: (d) {
+                setState(() {
+                  _w = (_w + d.delta.dx).clamp(_minW, _maxW);
+                  _h = (_h + d.delta.dy).clamp(_minH, _maxH);
+                });
+              },
+              child: Container(
+                width: 22, height: 22,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF9B59B6),
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(color: Colors.black.withOpacity(0.4),
+                        blurRadius: 4),
+                  ],
+                ),
+                child: const Icon(Icons.open_in_full,
+                    color: Colors.white, size: 12),
+              ),
+            ),
+          ),
+        ]),
       ),
     );
   }

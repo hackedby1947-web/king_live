@@ -16,7 +16,7 @@ import '../../../core/api/auth_api.dart';
 import '../../../core/api/room_api.dart';
 import '../bloc/live_room_bloc.dart';
 import '../../../core/services/agora_service.dart';
-import '../widgets/audio_seat_board.dart';
+import '../widgets/audio_seat_board.dart' show AudioSeatBoard, kSeatEmojis;
 import '../widgets/games_sheet.dart';
 import '../../profile/widgets/short_profile_sheet.dart';
 import '../widgets/chat_overlay.dart';
@@ -571,26 +571,6 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             ),
           ),
 
-        // ── Party video player — synced for all room members ──────────────────
-        if (state.roomType == RoomType.audioBoard &&
-            state.isScreenSharing &&
-            state.partyVideoUrl != null)
-          PartyVideoPlayer(
-            key:              ValueKey('pv_${state.partyVideoUrl}'),
-            videoUrl:         state.partyVideoUrl!,
-            initialPosition:  state.videoPosition,
-            initiallyPlaying: state.videoIsPlaying,
-            isHost:           state.isHost,
-            offset:           state.videoBoxOffset,
-            onDrag:           (o) => ctx.read<LiveRoomBloc>()
-                .add(UpdateVideoBoxOffsetEvent(o)),
-            onClose:          () {
-              if (state.isHost) {
-                ctx.read<LiveRoomBloc>().add(StopPartyVideoEvent());
-              }
-            },
-          ),
-
         // ── Audio party seat board ────────────────────────────────────────
         if (state.roomType == RoomType.audioBoard)
           Positioned(
@@ -739,6 +719,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                 ? () => PartyVideoPickerModal.show(ctx)
                 : null,
             isScreenSharing:  state.isScreenSharing,
+            iAmOnSeat: state.isHost ||
+                state.seats.any((s) => s.userId == state.currentUserId),
+            onEmoji: (state.roomType == RoomType.audioBoard &&
+                (state.isHost ||
+                    state.seats.any((s) => s.userId == state.currentUserId)))
+                ? () => _openEmojiPanel(ctx)
+                : null,
 
             onBackground: (state.isHost && (state.roomType == RoomType.audioBoard || state.roomType == RoomType.audio))
                 ? () => showModalBottomSheet(
@@ -784,11 +771,83 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             onEnd: state.isHost ? () => _endStream(ctx) : null,
           ),
         ),
+
+        // ── Party video player — floats over everything ──────────────────────
+        if (state.roomType == RoomType.audioBoard &&
+            state.isScreenSharing &&
+            state.partyVideoUrl != null)
+          PartyVideoPlayer(
+            key:              ValueKey('pv_\${state.partyVideoUrl}'),
+            videoUrl:         state.partyVideoUrl!,
+            initialPosition:  state.videoPosition,
+            initiallyPlaying: state.videoIsPlaying,
+            isHost:           state.isHost,
+            offset:           state.videoBoxOffset,
+            onDrag:           (o) => ctx.read<LiveRoomBloc>()
+                .add(UpdateVideoBoxOffsetEvent(o)),
+            onClose:          () {
+              if (state.isHost) {
+                ctx.read<LiveRoomBloc>().add(StopPartyVideoEvent());
+              }
+            },
+          ),
       ],
     );
   }
 
   // ── Actions ───────────────────────────────────────────────────────────────
+
+  void _openEmojiPanel(BuildContext ctx) {
+    showModalBottomSheet(
+      context:         ctx,
+      backgroundColor: const Color(0xFF1A0A2E),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 40, height: 4,
+              margin: const EdgeInsets.only(bottom: 16),
+              decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2)),
+            ),
+            const Text('Send Emoji',
+                style: TextStyle(color: Colors.white, fontSize: 15,
+                    fontWeight: FontWeight.bold)),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10, runSpacing: 10,
+              children: List.generate(kSeatEmojis.length, (idx) {
+                return GestureDetector(
+                  onTap: () {
+                    ctx.read<LiveRoomBloc>().add(SendSeatEmojiEvent(idx));
+                    Navigator.pop(ctx);
+                  },
+                  child: Container(
+                    width: 52, height: 52,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2D1B4E),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: const Color(0xFF9B59B6).withOpacity(0.3)),
+                    ),
+                    child: Center(
+                      child: Text(kSeatEmojis[idx],
+                          style: const TextStyle(fontSize: 26)),
+                    ),
+                  ),
+                );
+              }),
+            ),
+            const SizedBox(height: 8),
+          ]),
+        ),
+      ),
+    );
+  }
 
   void _openPkDialog(BuildContext ctx, LiveRoomState state) {
     showModalBottomSheet(
@@ -798,7 +857,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => PkInviteDialog(roomId: state.roomId),
+      builder: (_) => BlocProvider.value(
+        value: ctx.read<LiveRoomBloc>(),
+        child: PkInviteDialog(roomId: state.roomId),
+      ),
     );
   }
 

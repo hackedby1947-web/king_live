@@ -89,14 +89,7 @@ class AudioSeatBoard extends StatelessWidget {
               ),
             ),
 
-          // ── Emoji button — only for seat participants ──────────────────
-          if (_iAmOnSeat) ...[
-            const SizedBox(height: 8),
-            _EmojiButton(
-              onEmojiSelected: (index) =>
-                  context.read<LiveRoomBloc>().add(SendSeatEmojiEvent(index)),
-            ),
-          ],
+
         ],
       ),
     );
