@@ -217,6 +217,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         currentBgUrl: (roomData['current_bg_url'] as String?) ?? state.currentBgUrl,
         currentUsername:     roomData['current_username']  as String? ?? '',
         currentUserAvatar:   roomData['current_user_avatar'] as String?,
+        currentUserLevel:    roomData['current_user_level']    as int? ?? state.currentUserLevel,
         userCoinBalance:     roomData['user_coin_balance']     as int? ?? 0,
         hostDiamondBalance:  roomData['host_diamond_balance']  as int? ?? 0,
         viewerCount:         state.viewerCount > 0
@@ -1114,7 +1115,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       username:  state.currentUsername.isNotEmpty ? state.currentUsername : 'You',
       avatarUrl: state.currentUserAvatar,
       text:      e.message,
-      userLevel: 1,
+      userLevel: state.currentUserLevel,
       createdAt: DateTime.now(),
     );
     final msgs = List<ChatMessage>.from(state.chatMessages)..add(echo);
