@@ -252,25 +252,24 @@ class AgoraService {
     await _engine?.setEnableSpeakerphone(speaker);
   }
 
-  Future<void> setClientRole(bool isHost, {bool publishCamera = false}) async {
-    await _engine?.setClientRole(
-      role: isHost
-          ? ClientRoleType.clientRoleBroadcaster
-          : ClientRoleType.clientRoleAudience,
-    );
+  Future<void> setClientRole(bool isBroadcaster, {bool publishCamera = false}) async {
+    final role = isBroadcaster
+        ? ClientRoleType.clientRoleBroadcaster
+        : ClientRoleType.clientRoleAudience;
+
+    await _engine?.setClientRole(role: role);
 
     await _engine?.updateChannelMediaOptions(
       ChannelMediaOptions(
-        // Camera: host always on, call participants start with camera OFF
-        publishCameraTrack:     isHost ? true : publishCamera,
-        // Mic: ALWAYS on for all broadcasters (host + call participants)
-        publishMicrophoneTrack: true,
-        clientRoleType: isHost
-            ? ClientRoleType.clientRoleBroadcaster
-            : ClientRoleType.clientRoleAudience,
+        clientRoleType:         role,
+        // Only broadcasters can publish — audience cannot
+        publishMicrophoneTrack: isBroadcaster,
+        publishCameraTrack:     isBroadcaster ? publishCamera : false,
+        autoSubscribeAudio:     true,
+        autoSubscribeVideo:     true,
       ),
     );
-    debugPrint('[Agora] setClientRole isHost=$isHost publishCamera=$publishCamera');
+    debugPrint('[Agora] setClientRole broadcaster=$isBroadcaster publishCamera=$publishCamera');
   }
 
   // ── Audio Mixing (music for all listeners) ──────────────────────────────

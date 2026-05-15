@@ -22,6 +22,7 @@ import 'package:image_picker/image_picker.dart';
 //import 'package:king_live/features/reels/api/reel_api.dart';
 
 import '../bloc/profile_bloc.dart';
+import '../../live_room/widgets/chat_overlay.dart' show getLevelStyle;
 import '../../auth/bloc/auth_bloc.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -66,7 +67,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         final user = state.user!;
         return Scaffold(
-          backgroundColor: const Color(0xFF0F0A1A),
+          backgroundColor: const Color(0xFF0A0415),
           body: RefreshIndicator(
             color:           const Color(0xFFFFD700),
             backgroundColor: const Color(0xFF1A0A2E),
@@ -75,7 +76,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: CustomScrollView(
               slivers: [
                 SliverAppBar(
-                  expandedHeight: 264,
+                  expandedHeight: 280,
                   pinned:         true,
                   backgroundColor: const Color(0xFF0F0A1A),
                   leading: IconButton(
@@ -224,6 +225,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   flexibleSpace: FlexibleSpaceBar(
                     background: Stack(
                       children: [
+                        // Gradient background covering whole screen area
+                        Positioned.fill(
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  Color(0xFF2D0B5E),
+                                  Color(0xFF0F0A1A),
+                                ],
+                                stops: [0.0, 0.7],
+                              ),
+                            ),
+                          ),
+                        ),
                         Positioned(
                           top: 0, left: 0, right: 0, bottom: 44,
                           child: _CoverPhoto(
@@ -271,7 +288,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ),
                         ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 12),
 
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
@@ -328,25 +345,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ),
                             ],
                             const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(colors: [
-                                  Color.fromARGB(255, 183, 30, 214),
-                                  Color.fromARGB(255, 137, 2, 87)
-                                ]),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                'Lv. ${user.level}  👑',
-                                style: const TextStyle(
-                                  color:      Colors.white,
-                                  fontSize:   12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
+                            _LevelBadge(level: user.level),
                           ],
                         ),
                       ),
@@ -383,11 +382,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            const _StatPill(
-                                label: 'Streams',
-                                value: '—'),
-                            const SizedBox(width: 10),
+
                           ],
                         ),
                       ),
@@ -423,48 +418,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       if (state.isMe) const SizedBox(height: 16),
 
                       const Divider(color: Color(0xFF2D1B4E), height: 1),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 20),
 
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 16),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Recent Streams',
-                            style: TextStyle(
-                              color:      Colors.white,
-                              fontSize:   16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                      // ── Quick action buttons ─────────────────────────
+                      if (state.isMe)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: _QuickActions(user: user),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: GridView.builder(
-                          shrinkWrap: true,
-                          physics:    const NeverScrollableScrollPhysics(),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount:   3,
-                            childAspectRatio: 0.72,
-                            crossAxisSpacing: 8,
-                            mainAxisSpacing:  8,
-                          ),
-                          itemCount:   6,
-                          itemBuilder: (_, i) => Container(
-                            decoration: BoxDecoration(
-                              color:        const Color(0xFF1A1035),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Center(
-                              child: Icon(Icons.play_circle_outline,
-                                  color: Color(0xFF6C3483), size: 32),
-                            ),
-                          ),
-                        ),
-                      ),
                       const SizedBox(height: 60),
                     ],
                   ),
@@ -900,6 +861,210 @@ class _ActionButtons extends StatelessWidget {
   }
 }
 
+// ── Level badge ──────────────────────────────────────────────────────────────
+
+class _LevelBadge extends StatelessWidget {
+  final int level;
+  const _LevelBadge({required this.level});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = getLevelStyle(level);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color:        style.badgeBg,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color:      style.badgeBg.withOpacity(0.4),
+            blurRadius: 8,
+            spreadRadius: 0,
+          ),
+        ],
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (style.emoji != null)
+          Text(style.emoji!, style: const TextStyle(fontSize: 13)),
+        const SizedBox(width: 5),
+        Text(
+          'Level $level',
+          style: TextStyle(
+            color:      style.badgeText,
+            fontSize:   12,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+// ── Stat card ─────────────────────────────────────────────────────────────────
+
+class _StatCard extends StatelessWidget {
+  final String     label;
+  final String     value;
+  final IconData   icon;
+  final Color      color;
+  final VoidCallback? onTap;
+
+  const _StatCard({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end:   Alignment.bottomRight,
+            colors: [
+              color.withOpacity(0.15),
+              color.withOpacity(0.05),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withOpacity(0.25)),
+        ),
+        child: Row(children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color:  color.withOpacity(0.15),
+              shape:  BoxShape.circle,
+            ),
+            child: Icon(icon, color: color, size: 18),
+          ),
+          const SizedBox(width: 10),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(value, style: TextStyle(
+              color:      color,
+              fontSize:   18,
+              fontWeight: FontWeight.bold,
+            )),
+            Text(label, style: const TextStyle(
+              color:    Colors.white38,
+              fontSize: 11,
+            )),
+          ]),
+        ]),
+      ),
+    ),
+  );
+}
+
+// ── Quick action buttons ─────────────────────────────────────────────────────
+
+class _QuickActions extends StatelessWidget {
+  final dynamic user;
+  const _QuickActions({required this.user});
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      _QItem(Icons.emoji_events_rounded,  'Level',        const Color(0xFFFFD700), () {}),
+      _QItem(Icons.card_giftcard_rounded,  'Daily Reward', const Color(0xFF27AE60), () => context.push('/daily-reward')),
+      _QItem(Icons.redeem_rounded,         'My Gifts',     const Color(0xFFE91E8C), () {}),
+      _QItem(Icons.storefront_rounded,     'Shop',         const Color(0xFF3498DB), () => context.push('/shop')),
+      _QItem(Icons.receipt_long_rounded,   'Transactions', const Color(0xFFE67E22), () => context.push('/wallet')),
+    ];
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Quick Actions', style: TextStyle(
+          color: Colors.white70, fontSize: 13,
+          fontWeight: FontWeight.w600, letterSpacing: 0.5)),
+      const SizedBox(height: 12),
+      Row(children: items.take(3).map((it) =>
+        Expanded(child: Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: _ActionBtn(item: it),
+        ))).toList()),
+      const SizedBox(height: 8),
+      Row(children: [
+        ...items.skip(3).map((it) =>
+          Expanded(child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: _ActionBtn(item: it),
+          ))),
+        const Expanded(child: SizedBox()), // spacer for 3rd slot
+      ]),
+    ]);
+  }
+}
+
+class _QItem {
+  final IconData     icon;
+  final String       label;
+  final Color        color;
+  final VoidCallback onTap;
+  const _QItem(this.icon, this.label, this.color, this.onTap);
+}
+
+class _ActionBtn extends StatelessWidget {
+  final _QItem item;
+  const _ActionBtn({required this.item});
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: item.onTap,
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end:   Alignment.bottomRight,
+          colors: [
+            item.color.withOpacity(0.18),
+            item.color.withOpacity(0.06),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: item.color.withOpacity(0.3)),
+        boxShadow: [
+          BoxShadow(
+            color:      item.color.withOpacity(0.08),
+            blurRadius: 8,
+            offset:     const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+            color:  item.color.withOpacity(0.15),
+            shape:  BoxShape.circle,
+            border: Border.all(color: item.color.withOpacity(0.3)),
+          ),
+          child: Icon(item.icon, color: item.color, size: 20),
+        ),
+        const SizedBox(height: 8),
+        Text(item.label,
+          style: TextStyle(
+            color:      item.color,
+            fontSize:   10,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.3,
+          ),
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ]),
+    ),
+  );
+}
+
 class _StatPill extends StatelessWidget {
   final String label;
   final String value;
@@ -1025,13 +1190,13 @@ class _StatsSheet extends StatelessWidget {
           const SizedBox(height: 20),
           Row(
             children: [
-              _StatCard(
+              _StatItem(
                 icon: '🎵', label: 'Audio Days',
                 value: '${user.audioLiveDays}', unit: 'days',
                 color: const Color(0xFF9B59B6),
               ),
               const SizedBox(width: 12),
-              _StatCard(
+              _StatItem(
                 icon: '🎥', label: 'Video Days',
                 value: '${user.videoLiveDays}', unit: 'days',
                 color: const Color(0xFF3498DB),
@@ -1041,13 +1206,13 @@ class _StatsSheet extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              _StatCard(
+              _StatItem(
                 icon: '⏱', label: 'Total Live Time',
                 value: _fmtTime(user.totalLiveHours, user.totalLiveMinutes),
                 unit: '', color: const Color(0xFFE74C3C),
               ),
               const SizedBox(width: 12),
-              _StatCard(
+              _StatItem(
                 icon: '👥', label: 'Followers',
                 value: '${user.followerCount}', unit: 'people',
                 color: const Color(0xFF27AE60),
@@ -1057,13 +1222,13 @@ class _StatsSheet extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              _StatCard(
+              _StatItem(
                 icon: '🪙', label: 'Coins',
                 value: '${user.coinBalance}', unit: '',
                 color: const Color(0xFFFFD700),
               ),
               const SizedBox(width: 12),
-              _StatCard(
+              _StatItem(
                 icon: '💎', label: 'Diamonds',
                 value: '${user.diamondBalance}', unit: '',
                 color: const Color(0xFF3498DB),
@@ -1082,14 +1247,14 @@ class _StatsSheet extends StatelessWidget {
   }
 }
 
-class _StatCard extends StatelessWidget {
+class _StatItem extends StatelessWidget {
   final String icon;
   final String label;
   final String value;
   final String unit;
   final Color  color;
 
-  const _StatCard({
+  const _StatItem({
     required this.icon, required this.label, required this.value,
     required this.unit, required this.color,
   });

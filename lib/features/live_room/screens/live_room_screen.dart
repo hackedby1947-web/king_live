@@ -739,14 +739,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                 ? () => PartyVideoPickerModal.show(ctx)
                 : null,
             isScreenSharing:  state.isScreenSharing,
-            onRandomPkToggle: state.isHost ? () {
-              if (state.isRandomPkEnabled) {
-                ctx.read<LiveRoomBloc>().add(StopRandomPkSearchEvent());
-              } else {
-                ctx.read<LiveRoomBloc>().add(StartRandomPkSearchEvent());
-              }
-            } : null,
-            isRandomPkEnabled: state.isRandomPkEnabled,
+
             onBackground: (state.isHost && (state.roomType == RoomType.audioBoard || state.roomType == RoomType.audio))
                 ? () => showModalBottomSheet(
                     context:            ctx,

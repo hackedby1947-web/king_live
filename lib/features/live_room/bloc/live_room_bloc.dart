@@ -942,6 +942,10 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           if (!isClosed) emit(state.copyWith(clearLevelUp: true));
         });
 
+      case 'viewer.count':
+        final vc = ev.data['viewer_count'] as int?;
+        if (vc != null) emit(state.copyWith(viewerCount: vc));
+
       case 'room.bg_change':
         emit(state.copyWith(currentBgUrl: ev.data['bg_url'] as String?));
 

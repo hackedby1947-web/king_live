@@ -41,11 +41,16 @@ class _HomeScreenState extends State<HomeScreen>
     WakelockPlus.enable();
   }
 
+  int _lastTabIndex = 0;
+
   void _onTabChange() {
-    if (_tabs.indexIsChanging) {
+    // Fire on both tap (indexIsChanging=true) AND swipe (indexIsChanging=false)
+    // Use _lastTabIndex to avoid double-firing
+    if (_tabs.index != _lastTabIndex) {
+      _lastTabIndex = _tabs.index;
       context.read<HomeBloc>().add(
-            FilterRoomsEvent(type: _tabTypes[_tabs.index]),
-          );
+        FilterRoomsEvent(type: _tabTypes[_tabs.index]),
+      );
     }
   }
 
@@ -148,8 +153,9 @@ class _AppBar extends StatelessWidget {
     return SliverAppBar(
       floating:       true,
       pinned:         true,
-      expandedHeight: 110,
+      expandedHeight: 140,
       backgroundColor: const Color(0xFF0F0A1A),
+      toolbarHeight: 80,
       flexibleSpace: FlexibleSpaceBar(
         background: Container(
           decoration: const BoxDecoration(
@@ -161,7 +167,7 @@ class _AppBar extends StatelessWidget {
           ),
           child: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Row(
                 children: [
                   Row(
@@ -270,19 +276,31 @@ class _AppBar extends StatelessWidget {
           ),
         ),
       ),
-      bottom: TabBar(
-        controller:           tabController,
-        labelColor:           const Color(0xFFFFD700),
-        unselectedLabelColor: Colors.white38,
-        indicatorColor:       const Color(0xFFFFD700),
-        indicatorWeight:      2,
-        labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-        tabs: const [
-          Tab(text: 'For You'),
-          Tab(text: '📺 Video'),
-          Tab(text: '🎤 Audio'),
-          Tab(text: '⚔ PK'),
-        ],
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(54),
+        child: Container(
+          decoration: const BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: Color(0xFF2D1B4E), width: 1),
+            ),
+          ),
+          child: TabBar(
+            controller:           tabController,
+            labelColor:           const Color(0xFFFFD700),
+            unselectedLabelColor: Colors.white38,
+            indicatorColor:       const Color(0xFFFFD700),
+            indicatorWeight:      3,
+            indicatorSize:        TabBarIndicatorSize.label,
+            labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+            labelPadding: const EdgeInsets.symmetric(vertical: 12),
+            tabs: const [
+              Tab(text: 'For You'),
+              Tab(text: '📺 Video'),
+              Tab(text: '🎤 Audio'),
+              Tab(text: '⚔ PK'),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -786,7 +804,7 @@ class _SearchSheetState extends State<_SearchSheet> {
 
             // Search bar
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: TextField(
                 controller: _ctrl,
                 autofocus:  true,
