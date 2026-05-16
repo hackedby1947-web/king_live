@@ -1,4 +1,3 @@
-
 part of 'live_room_bloc.dart';
 class LevelUpEvent {
   final int userId;
@@ -88,6 +87,7 @@ class LiveRoomState {
   final int?         hostUid;
   final int           currentUserLevel;
   final LevelUpEvent? levelUpEvent;
+  final bool          pkEngineReady;
   final bool          isHostSpeaking;
   final bool         isScreenSharing;      // video is playing in room
   final int?         screenShareUid;       // unused — kept for compat
@@ -155,6 +155,7 @@ class LiveRoomState {
     this.hostUid,
     this.currentUserLevel = 1,
     this.levelUpEvent,
+    this.pkEngineReady     = false,
     this.isHostSpeaking    = false,
     this.isScreenSharing   = false,
     this.screenShareUid,
@@ -227,6 +228,7 @@ class LiveRoomState {
     int?          currentUserLevel,
     LevelUpEvent? levelUpEvent,
     bool          clearLevelUp = false,
+    bool?         pkEngineReady,
     bool?         isHostSpeaking,
     bool?         isScreenSharing,
     int?          screenShareUid,
@@ -253,6 +255,7 @@ class LiveRoomState {
     String?       pkOpponentToken,
     int?          pkOpponentStreamUid,
     bool          clearPkOpponent = false,
+    bool          clearPkInvite   = false,
     int?          pkOpponentUid,
     String?       callFeedback,
     bool          clearGiftError = false,
@@ -260,7 +263,7 @@ class LiveRoomState {
     bool          clearCallFeedback = false,
     bool?         isFollowingHost,
     Map<String, dynamic>? pendingPkInvite,
-    bool          clearPkInvite      = false,
+    //bool          clearPkInvite      = false,
     bool?         isRandomPkEnabled,
     Map<String, dynamic>? pendingRandomPkInvite,
     bool          clearRandomPkInvite = false,
@@ -310,6 +313,7 @@ class LiveRoomState {
         hostUid:            hostUid            ?? this.hostUid,
         currentUserLevel:    currentUserLevel   ?? this.currentUserLevel,
         levelUpEvent:        clearLevelUp ? null : (levelUpEvent ?? this.levelUpEvent),
+        pkEngineReady:       pkEngineReady      ?? this.pkEngineReady,
         isHostSpeaking:      isHostSpeaking     ?? this.isHostSpeaking,
         isScreenSharing:     clearVideo ? false : (isScreenSharing ?? this.isScreenSharing),
         screenShareUid:      clearScreenShare ? null : (screenShareUid ?? this.screenShareUid),
@@ -330,6 +334,7 @@ class LiveRoomState {
         beautyEnabled:        beautyEnabled        ?? this.beautyEnabled,
         callRequestPending:   callRequestPending   ?? this.callRequestPending,
         pkChannelId:           pkChannelId           ?? this.pkChannelId,
+        pendingPkInvite:       clearPkInvite   ? null : (pendingPkInvite   ?? this.pendingPkInvite),
         pkOpponentChannelId:   clearPkOpponent ? null : (pkOpponentChannelId ?? this.pkOpponentChannelId),
         pkOpponentToken:       clearPkOpponent ? null : (pkOpponentToken     ?? this.pkOpponentToken),
         pkOpponentStreamUid:   clearPkOpponent ? null : (pkOpponentStreamUid ?? this.pkOpponentStreamUid),
@@ -337,7 +342,7 @@ class LiveRoomState {
         callFeedback:         clearCallFeedback ? null : (callFeedback ?? this.callFeedback),
         giftError:            clearGiftError    ? null : (giftError    ?? this.giftError),
         isFollowingHost:      isFollowingHost      ?? this.isFollowingHost,
-        pendingPkInvite:     clearPkInvite ? null : (pendingPkInvite ?? this.pendingPkInvite),
+        //pendingPkInvite:     clearPkInvite ? null : (pendingPkInvite ?? this.pendingPkInvite),
         callParticipants:   callParticipants   ?? this.callParticipants,
         isMeInCall:         isMeInCall         ?? this.isMeInCall,
         seatRequestPending: seatRequestPending ?? this.seatRequestPending,

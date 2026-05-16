@@ -34,7 +34,7 @@ class _PkInviteOverlayState extends State<PkInviteOverlay>
   late AnimationController _anim;
   late Animation<Offset>   _slide;
   Timer? _countdown;
-  int    _remaining = 30;
+  int    _remaining = 5;
 
   @override
   void initState() {
@@ -128,7 +128,7 @@ class _PkInviteOverlayState extends State<PkInviteOverlay>
                     child: Text(
                       '${_remaining}s',
                       style: TextStyle(
-                        color: _remaining <= 10
+                        color: _remaining <= 3
                             ? const Color(0xFFE74C3C)
                             : Colors.white60,
                         fontSize: 11,

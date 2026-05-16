@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/api/post_api.dart';
 import '../profile/widgets/short_profile_sheet.dart';
+import 'package:carousel_slider/carousel_slider.dart';
 import '../../core/di/injection.dart';
 import '../../features/auth/bloc/auth_bloc.dart';
 
@@ -366,14 +367,29 @@ class _MediaGrid extends StatelessWidget {
   final List media;
   const _MediaGrid({required this.media});
 
+  void _openFullScreen(BuildContext context, int startIndex) {
+    final urls = media.map((m) => (m as Map)['url'] as String).toList();
+    Navigator.of(context).push(PageRouteBuilder(
+      opaque:           false,
+      barrierColor:     Colors.black87,
+      pageBuilder: (_, __, ___) => _FullScreenGallery(
+        urls:       urls,
+        startIndex: startIndex,
+      ),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     if (media.length == 1) {
-      return CachedNetworkImage(
-        imageUrl:   (media[0] as Map)['url'] as String,
-        fit:        BoxFit.cover,
-        width:      double.infinity,
-        height:     280,
+      return GestureDetector(
+        onTap: () => _openFullScreen(context, 0),
+        child: CachedNetworkImage(
+          imageUrl:  (media[0] as Map)['url'] as String,
+          fit:       BoxFit.cover,
+          width:     double.infinity,
+          height:    280,
+        ),
       );
     }
 
@@ -390,24 +406,125 @@ class _MediaGrid extends StatelessWidget {
       itemCount:   media.length.clamp(0, 6),
       itemBuilder: (_, i) {
         final url = (media[i] as Map)['url'] as String;
-        return Stack(
-          fit: StackFit.expand,
+        return GestureDetector(
+          onTap: () => _openFullScreen(context, i),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CachedNetworkImage(imageUrl: url, fit: BoxFit.cover),
+              if (i == 5 && media.length > 6)
+                Container(
+                  color: Colors.black54,
+                  child: Center(
+                    child: Text('+${media.length - 6}',
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 22,
+                            fontWeight: FontWeight.bold)),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ── Full Screen Gallery ───────────────────────────────────────────────────────
+
+class _FullScreenGallery extends StatefulWidget {
+  final List<String> urls;
+  final int          startIndex;
+  const _FullScreenGallery({required this.urls, required this.startIndex});
+
+  @override
+  State<_FullScreenGallery> createState() => _FullScreenGalleryState();
+}
+
+class _FullScreenGalleryState extends State<_FullScreenGallery> {
+  late int _current;
+
+  @override
+  void initState() {
+    super.initState();
+    _current = widget.startIndex;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => Navigator.pop(context),
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
           children: [
-            CachedNetworkImage(imageUrl: url, fit: BoxFit.cover),
-            if (i == 5 && media.length > 6)
-              Container(
-                color: Colors.black54,
-                child: Center(
-                  child: Text('+${media.length - 6}',
-                      style: const TextStyle(
-                          color:      Colors.white,
-                          fontSize:   22,
-                          fontWeight: FontWeight.bold)),
+            // Carousel
+            Center(
+              child: widget.urls.length == 1
+                  ? InteractiveViewer(
+                      child: CachedNetworkImage(
+                        imageUrl: widget.urls[0],
+                        fit:      BoxFit.contain,
+                      ),
+                    )
+                  : CarouselSlider(
+                      options: CarouselOptions(
+                        height:           MediaQuery.of(context).size.height,
+                        viewportFraction: 1.0,
+                        initialPage:      widget.startIndex,
+                        enableInfiniteScroll: false,
+                        onPageChanged: (i, _) =>
+                            setState(() => _current = i),
+                      ),
+                      items: widget.urls.map((url) => InteractiveViewer(
+                        child: CachedNetworkImage(
+                          imageUrl: url,
+                          fit:      BoxFit.contain,
+                        ),
+                      )).toList(),
+                    ),
+            ),
+
+            // Close button
+            Positioned(
+              top:   MediaQuery.of(context).padding.top + 8,
+              right: 12,
+              child: GestureDetector(
+                onTap: () => Navigator.pop(context),
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color:  Colors.black54,
+                    shape:  BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.close, color: Colors.white, size: 20),
+                ),
+              ),
+            ),
+
+            // Page indicator
+            if (widget.urls.length > 1)
+              Positioned(
+                bottom: MediaQuery.of(context).padding.bottom + 20,
+                left: 0, right: 0,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(widget.urls.length, (i) => Container(
+                    width:  _current == i ? 16 : 6,
+                    height: 6,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    decoration: BoxDecoration(
+                      color:        _current == i
+                          ? Colors.white
+                          : Colors.white38,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  )),
                 ),
               ),
           ],
-        );
-      },
+        ),
+      ),
     );
   }
 }

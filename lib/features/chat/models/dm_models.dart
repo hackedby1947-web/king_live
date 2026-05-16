@@ -108,7 +108,8 @@ class DmMessage {
   final int      diamondValue;
   final bool     isRead;
   final DateTime createdAt;
-  final int?     voiceDuration; // seconds, for voice messages
+  final int?         voiceDuration; // seconds, for voice messages
+  final List<String> imageUrls;    // for image messages (1 or more)
 
   const DmMessage({
     required this.id,
@@ -122,6 +123,7 @@ class DmMessage {
     required this.isRead,
     required this.createdAt,
     this.voiceDuration,
+    this.imageUrls = const [],
   });
 
   bool get isText  => type == 'text';
@@ -143,5 +145,10 @@ class DmMessage {
     isRead:         j['is_read']         as bool? ?? false,
     createdAt: DateTime.tryParse(j['created_at'] as String? ?? '') ?? DateTime.now(),
     voiceDuration:  j['voice_duration']  as int?,
+    imageUrls: [
+      if (j['body'] != null && (j['type'] as String?) == 'image')
+        j['body'] as String,
+      ...((j['extra_urls'] as List?)?.map((u) => u as String) ?? []),
+    ],
   );
 }

@@ -202,6 +202,7 @@ class VerifyRoomStillLiveEvent extends LiveRoomEvent {
 
 class StartRandomPkSearchEvent extends LiveRoomEvent {}
 class StopRandomPkSearchEvent extends LiveRoomEvent {}
+class PkEngineReadyEvent       extends LiveRoomEvent {}
 class RandomPkInviteReceivedEvent extends LiveRoomEvent {
   final Map<String, dynamic> invite;
   RandomPkInviteReceivedEvent(this.invite);

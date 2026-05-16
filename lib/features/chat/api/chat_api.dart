@@ -105,6 +105,16 @@ class ChatApi {
 
   // ── Image upload ──────────────────────────────────────────────────────────
 
+  // Send multiple images as one message
+  Future<DmMessage> sendImages(int conversationId, List<String> imageUrls) async {
+    final res = await _client.post('/dm/conversations/$conversationId/messages', data: {
+      'type':       'image',
+      'image_url':  imageUrls[0],
+      'extra_urls': imageUrls.skip(1).toList(),
+    });
+    return DmMessage.fromJson(res as Map<String, dynamic>);
+  }
+
   Future<String> uploadImage(File file) async {
     // 1. Get presigned URL from our server
     final ext = file.path.split('.').last.toLowerCase();

@@ -349,6 +349,84 @@ class AgoraService {
     await _engine?.stopAudioMixing();
   }
 
+  // ── PK opponent stream — second Agora engine ───────────────────────────────
+  // We use a second RtcEngine instance to subscribe to the opponent's channel
+  // while the main engine stays on the current room's channel.
+  RtcEngine? _pkEngine;
+  bool       _pkEngineActive = false;
+  VoidCallback? onPkEngineReady;
+
+  bool get pkEngineActive => _pkEngineActive;
+
+  Future<void> startPkOpponentStream({
+    required String channelId,
+    required String token,
+    required int    uid,
+  }) async {
+    await stopPkOpponentStream(); // clean up any previous
+    try {
+      _pkEngine = createAgoraRtcEngine();
+      await _pkEngine!.initialize(RtcEngineContext(
+        appId:         _initializedAppId,
+        channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+      ));
+      await _pkEngine!.setClientRole(role: ClientRoleType.clientRoleAudience);
+      await _pkEngine!.enableVideo();
+      await _pkEngine!.enableAudio();
+      await _pkEngine!.joinChannel(
+        token:     token,
+        channelId: channelId,
+        uid:       uid,
+        options:   const ChannelMediaOptions(
+          clientRoleType:        ClientRoleType.clientRoleAudience,
+          autoSubscribeVideo:    true,
+          autoSubscribeAudio:    true,
+          publishMicrophoneTrack: false,
+          publishCameraTrack:    false,
+        ),
+      );
+      _pkEngineActive = true;
+      _pkOpponentChannelId = channelId;
+      _pkOpponentToken     = token;
+      _pkOpponentUid       = uid;
+      debugPrint('[Agora] PK second engine joined: channel=$channelId uid=$uid');
+      // Notify listeners that PK engine is ready to render
+      onPkEngineReady?.call();
+    } catch (e) {
+      debugPrint('[Agora] PK second engine error: $e');
+      _pkEngine?.release();
+      _pkEngine = null;
+      _pkEngineActive = false;
+    }
+  }
+
+  Future<void> stopPkOpponentStream() async {
+    if (_pkEngine != null) {
+      await _pkEngine!.leaveChannel();
+      await _pkEngine!.release();
+      _pkEngine = null;
+      _pkEngineActive = false;
+    }
+    clearPkOpponentStream();
+  }
+
+  /// Get remote video view from the PK (second) engine
+  Widget pkRemoteVideoView(int uid) {
+    if (_pkEngine == null || _pkOpponentChannelId == null) {
+      return const SizedBox.shrink();
+    }
+    return AgoraVideoView(
+      controller: VideoViewController.remote(
+        rtcEngine: _pkEngine!,
+        canvas: VideoCanvas(
+          uid:        uid,
+          renderMode: RenderModeType.renderModeHidden,
+        ),
+        connection: RtcConnection(channelId: _pkOpponentChannelId!),
+      ),
+    );
+  }
+
   // ── PK opponent stream subscription ─────────────────────────────────────
   // Subscribe to opponent's channel without leaving the main channel.
   // Uses a separate RtcConnection for the opponent's channel.

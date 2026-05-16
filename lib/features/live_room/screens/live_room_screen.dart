@@ -129,7 +129,6 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           p.streamEnded         != c.streamEnded ||
           p.pendingPkInvite     != c.pendingPkInvite ||
           p.pkBlocked              != c.pkBlocked ||
-          p.pendingRandomPkInvite   != c.pendingRandomPkInvite ||
           p.levelUpEvent            != c.levelUpEvent,
       listener: (ctx, state) {
         //Pk block check
@@ -160,11 +159,6 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
             duration: const Duration(seconds: 3),
             behavior: SnackBarBehavior.floating,
           ));
-        }
-
-        // Random PK invite dialog
-        if (state.pendingRandomPkInvite != null) {
-          _showRandomPkInviteDialog(ctx, state.pendingRandomPkInvite!);
         }
 
         final seatReq = state.pendingSeatRequest;
@@ -450,6 +444,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         if (state.roomType == RoomType.video && state.pkSession != null)
           // PK split screen replaces normal video
           PkVideoLayer(
+            key:                ValueKey('pk_${state.pkEngineReady}'),
             session:            state.pkSession!,
             agora:              ctx.read<LiveRoomBloc>().agora,
             channelId:          state.channelId ?? '',
@@ -987,7 +982,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
       context:            ctx,
       barrierDismissible: false,
       builder: (_) {
-        int _secs = 5;
+        int _secs = 10;
         return StatefulBuilder(
           builder: (ctx2, setState) {
             // countdown

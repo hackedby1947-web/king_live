@@ -27,6 +27,7 @@ import '../../features/live_room/screens/live_room_feed_screen.dart';
 import '../../features/profile/bloc/profile_bloc.dart';
 import '../../features/profile/screens/profile_screen.dart';
 import '../../features/splash/splash_screen.dart';
+import '../../features/daily_reward/daily_reward_screen.dart';
 import '../../features/wallet/wallet_screen.dart';
 import '../../features/chat/bloc/chat_bloc.dart';
 import '../../features/chat/screens/conversations_screen.dart';
@@ -159,6 +160,7 @@ class AppRouter {
         },
       ),
 
+      GoRoute(path: '/daily-reward', builder: (_, __) => const DailyRewardScreen()),
       GoRoute(path: '/wallet', builder: (_, __) => const WalletScreen()),
 
       GoRoute(path: '/discover', builder: (_, __) => const DiscoverScreen()),

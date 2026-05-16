@@ -30,7 +30,7 @@ class ChatMessage {
         username:  j['username'] as String? ?? '',
         avatarUrl: j['avatar'] as String?,
         text:      j['message'] as String? ?? '',
-        userLevel: j['level'] as int? ?? 1,
+        userLevel: ((j['level'] as int?) ?? 0) > 0 ? (j['level'] as int) : 1,
         createdAt: j['ts'] != null
             ? DateTime.fromMillisecondsSinceEpoch((j['ts'] as int) * 1000)
             : DateTime.now(),
@@ -42,6 +42,7 @@ class ChatMessage {
     required String username,
     String? avatarUrl,
     required String systemType, // 'joined' | 'left'
+    int userLevel = 1,
   }) =>
       ChatMessage(
         id:         'sys_${DateTime.now().millisecondsSinceEpoch}',
@@ -49,7 +50,7 @@ class ChatMessage {
         username:   username,
         avatarUrl:  avatarUrl,
         text:       systemType == 'joined' ? 'joined the room' : 'left the room',
-        userLevel:  1,
+        userLevel:  userLevel > 0 ? userLevel : 1,
         createdAt:  DateTime.now(),
         isSystem:   true,
         systemType: systemType,
@@ -64,6 +65,7 @@ class ChatMessage {
     required String giftThumbnail,
     required int    quantity,
     required String targetName,
+    int senderLevel = 1,
   }) =>
       ChatMessage(
         id:         'gift_${DateTime.now().millisecondsSinceEpoch}',
@@ -71,7 +73,7 @@ class ChatMessage {
         username:   senderName,
         avatarUrl:  senderAvatar,
         text:       'sent $giftName',
-        userLevel:  1,
+        userLevel:  senderLevel > 0 ? senderLevel : 1,
         createdAt:  DateTime.now(),
         isSystem:   true,
         systemType: 'gift',

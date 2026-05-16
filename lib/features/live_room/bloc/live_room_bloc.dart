@@ -87,6 +87,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     on<StartPkSearchEvent>(_onStartPk);
     on<StartRandomPkSearchEvent>(_onStartRandomPk);
     on<StopRandomPkSearchEvent>(_onStopRandomPk);
+    on<PkEngineReadyEvent>((_, emit) => emit(state.copyWith(pkEngineReady: true)));
     on<DismissPkInviteEvent>((_, emit) => emit(state.copyWith(clearPkInvite: true)));
     on<RespondPkInviteEvent>((e, emit) {
       _realtime.respondPk(e.pkSessionId, e.accepted);
@@ -520,6 +521,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
                        state.host?['username']     as String? ?? 'Host';
         }
 
+        final senderLvl = ((ev.data['sender_level'] as int?) ?? 0);
         final giftMsg = ChatMessage.gift(
           senderId:      animation.senderId,
           senderName:    animation.senderName,
@@ -529,6 +531,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           giftThumbnail: animation.giftThumbnail,
           quantity:      animation.quantity,
           targetName:    targetName,
+          senderLevel:   senderLvl > 0 ? senderLvl : 1,
         );
         final giftChats = List<ChatMessage>.from(state.chatMessages)..add(giftMsg);
         if (giftChats.length > 200) giftChats.removeAt(0);
@@ -563,11 +566,13 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         if (!newViewers.any((v) => v['user_id'] == joined['user_id'])) {
           newViewers.add(joined);
         }
+        final joinLevel = ((ev.data['level'] as int?) ?? 0);
         final joinMsg = ChatMessage.system(
           userId:     joinedUserId,
           username:   ev.data['username'] as String? ?? '',
           avatarUrl:  ev.data['avatar']   as String?,
           systemType: 'joined',
+          userLevel:  joinLevel > 0 ? joinLevel : 1,
         );
         final joinChats = List<ChatMessage>.from(state.chatMessages)..add(joinMsg);
         if (joinChats.length > 200) joinChats.removeAt(0);
@@ -660,23 +665,26 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         if (ev.data['accepted'] == true) _agora.setClientRole(true, publishCamera: false);
 
       case 'pk.random_invite':
-        // Server found a matching host for random PK — show 5s timer dialog
-        if (state.isHost && state.isRandomPkEnabled) {
+        // TARGET host receives this — show the top-right PkInviteOverlay
+        // (same overlay used for regular PK invites)
+        if (state.isHost) {
           emit(state.copyWith(
-            pendingRandomPkInvite: Map<String, dynamic>.from(ev.data),
+            pendingPkInvite: Map<String, dynamic>.from(ev.data),
           ));
-          // Auto-reject after 5 seconds
+          // Auto-decline after 5 seconds if not acted on
           final inviteId = (ev.data['pk_session_id'] as String?) ?? '';
-          Future.delayed(const Duration(seconds: 5), () {
-            if (!isClosed && state.pendingRandomPkInvite != null) {
-              // Auto-decline — tell server to move to next candidate
-              if (inviteId.isNotEmpty) {
-                _realtime.respondPk(inviteId, false);
-              }
-              emit(state.copyWith(clearRandomPkInvite: true));
+          Future.delayed(const Duration(seconds: 6), () {
+            if (!isClosed && state.pendingPkInvite != null) {
+              if (inviteId.isNotEmpty) _realtime.respondPk(inviteId, false);
+              emit(state.copyWith(clearPkInvite: true));
             }
           });
         }
+
+      case 'pk.random_searching':
+        // CHALLENGER receives this — server found a target and is waiting
+        // Just update the PK panel search status (no popup needed)
+        debugPrint('[PK] Searching: target=${ev.data['target_name']}');
 
       case 'pk.invite':
         if (!state.isHost) {
@@ -707,10 +715,13 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
             pkOpponentToken:     opponentToken,
             pkOpponentStreamUid: opponentUid,
           ));
-          _agora.setPkOpponentStream(
+          _agora.onPkEngineReady = () {
+            if (!isClosed) add(PkEngineReadyEvent());
+          };
+          await _agora.startPkOpponentStream(
             channelId: opponentChannelId,
             token:     opponentToken,
-            uid:       opponentUid,
+            uid:       0,
           );
         }
         break;
@@ -719,22 +730,27 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         emit(state.copyWith(clearPkInvite: true));
 
       case 'pk.join_channel':
-        // Host stays on their own channel — just set the opponent stream info
-        // The split screen will subscribe to opponent's channel via AgoraVideoView.remote
+        // Host stays on own channel — second engine subscribes to opponent's channel
         final opponentChannelId = ev.data['opponent_channel_id'] as String? ?? '';
         final opponentToken     = ev.data['opponent_token']      as String? ?? '';
         final opponentUid       = ev.data['opponent_uid']        as int?    ?? 0;
-        emit(state.copyWith(
-          pkOpponentChannelId: opponentChannelId,
-          pkOpponentToken:     opponentToken,
-          pkOpponentStreamUid: opponentUid,
-          pkOpponentUid:       opponentUid,
-        ));
-        _agora.setPkOpponentStream(
-          channelId: opponentChannelId,
-          token:     opponentToken,
-          uid:       opponentUid,
-        );
+        if (opponentChannelId.isNotEmpty) {
+          emit(state.copyWith(
+            pkOpponentChannelId: opponentChannelId,
+            pkOpponentToken:     opponentToken,
+            pkOpponentStreamUid: opponentUid,
+            pkOpponentUid:       opponentUid,
+          ));
+          // Join opponent's channel as audience — uid=0 means anonymous
+          _agora.onPkEngineReady = () {
+            if (!isClosed) add(PkEngineReadyEvent());
+          };
+          await _agora.startPkOpponentStream(
+            channelId: opponentChannelId,
+            token:     opponentToken,
+            uid:       0,
+          );
+        }
 
       case 'pk.started':
         final pkSession = PkSession.fromJson(ev.data);
@@ -755,10 +771,13 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
             pkOpponentToken:     pkOpponentTok,
             pkOpponentStreamUid: pkOpponentUid,
           ));
-          _agora.setPkOpponentStream(
+          _agora.onPkEngineReady = () {
+            if (!isClosed) add(PkEngineReadyEvent());
+          };
+          await _agora.startPkOpponentStream(
             channelId: pkOpponentCh,
             token:     pkOpponentTok,
-            uid:       pkOpponentUid,
+            uid:       0, // anonymous audience on opponent's channel
           );
         }
 
@@ -791,8 +810,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         }
 
       case 'pk.clear':
-        // Just clear opponent stream — main channel was never left
-        _agora.clearPkOpponentStream();
+        // Stop second engine and clear opponent stream
+        _agora.stopPkOpponentStream();
         emit(state.copyWith(clearPk: true, clearPkOpponent: true));
         if (false && state.channelId != null && state.agoraToken != null) {
           // dead code — kept for reference only

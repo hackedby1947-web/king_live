@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -35,10 +36,14 @@ class _ChatScreenState extends State<ChatScreen> {
   StreamSubscription? _wsSub;
 
   int?             _convId;
-  List<DmMessage>  _messages  = [];
-  bool             _loading   = true;
-  bool             _sending   = false;
+  List<DmMessage>  _messages   = [];
+  bool             _loading    = true;
+  bool             _loadingMore = false;
+  bool             _hasMore    = true;
+  int              _page       = 1;
+  bool             _sending    = false;
   String?          _error;
+  List<File>       _pendingImages = []; // for multiple image selection
 
   // Voice recording state
   bool    _isRecording    = false;
@@ -51,6 +56,12 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _init();
+    _scroll.addListener(() {
+      // Load older messages when scrolled to top
+      if (_scroll.position.pixels <= 80 && !_loadingMore && _hasMore) {
+        _loadMore();
+      }
+    });
   }
 
   @override
@@ -67,11 +78,13 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final data   = await _api.findOrCreate(widget.otherUser.id);
       final convId = data['conversation_id'] as int;
-      final msgs   = await _api.getMessages(convId);
+      final msgs   = await _api.getMessages(convId, page: 1);
       if (!mounted) return;
       setState(() {
         _convId   = convId;
         _messages = msgs.reversed.toList();
+        _hasMore  = msgs.length >= 20;
+        _page     = 2;
         _loading  = false;
       });
       _scrollToBottom();
@@ -79,6 +92,34 @@ class _ChatScreenState extends State<ChatScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() { _error = e.toString(); _loading = false; });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (!_hasMore || _loadingMore || _convId == null) return;
+    setState(() => _loadingMore = true);
+    final prevLen = _messages.length;
+    try {
+      final msgs = await _api.getMessages(_convId!, page: _page);
+      if (!mounted) return;
+      final older = msgs.reversed.toList();
+      setState(() {
+        _messages    = [...older, ..._messages];
+        _hasMore     = msgs.length >= 20;
+        _page++;
+        _loadingMore = false;
+      });
+      // Maintain scroll position (don't jump to top)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) {
+          final added = _messages.length - prevLen;
+          // Approximate: keep user at same message
+          _scroll.jumpTo((_scroll.position.pixels + added * 60).clamp(
+              0, _scroll.position.maxScrollExtent));
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMore = false);
     }
   }
 
@@ -130,14 +171,26 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _pickImage() async {
     if (_convId == null) return;
     try {
-      final xFile = await _picker.pickImage(
-          source: ImageSource.gallery, imageQuality: 80);
-      if (xFile == null || !mounted) return;
+      final files = await _picker.pickMultiImage(imageQuality: 80);
+      if (files.isEmpty || !mounted) return;
       setState(() => _sending = true);
-      final url = await _api.uploadImage(File(xFile.path));
-      final msg = await _api.sendImage(_convId!, url);
-      if (!mounted) return;
-      setState(() { _messages.add(msg); _sending = false; });
+      if (files.length == 1) {
+        // Single image — send as before
+        final url = await _api.uploadImage(File(files[0].path));
+        final msg = await _api.sendImage(_convId!, url);
+        if (!mounted) return;
+        setState(() { _messages.add(msg); _sending = false; });
+      } else {
+        // Multiple images — upload all and send as one message
+        final urls = <String>[];
+        for (final f in files) {
+          urls.add(await _api.uploadImage(File(f.path)));
+        }
+        // Send first image as main, attach rest as extra_urls
+        final msg = await _api.sendImages(_convId!, urls);
+        if (!mounted) return;
+        setState(() { _messages.add(msg); _sending = false; });
+      }
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
@@ -321,9 +374,21 @@ class _ChatScreenState extends State<ChatScreen> {
     return ListView.builder(
       controller: _scroll,
       padding: const EdgeInsets.all(12),
-      itemCount: _messages.length,
+      itemCount: _messages.length + (_loadingMore ? 1 : 0),
       itemBuilder: (_, i) {
-        final msg = _messages[i];
+        // Show spinner at top for loading older messages
+        if (_loadingMore && i == 0) {
+          return const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(child: SizedBox(
+              width: 20, height: 20,
+              child: CircularProgressIndicator(
+                  color: Color(0xFF9B59B6), strokeWidth: 2),
+            )),
+          );
+        }
+        final msgIndex = _loadingMore ? i - 1 : i;
+        final msg = _messages[msgIndex];
         return _MessageBubble(
           msg: msg,
           isMine: msg.senderId != widget.otherUser.id,
@@ -602,29 +667,162 @@ class _TextBubble extends StatelessWidget {
 // ── Image Bubble ──────────────────────────────────────────────────────────────
 
 class _ImageBubble extends StatelessWidget {
-  final DmMessage msg; final bool isMine;
+  final DmMessage msg;
+  final bool      isMine;
   const _ImageBubble({required this.msg, required this.isMine});
+
+  void _openFullScreen(BuildContext context, int startIndex) {
+    final urls = msg.imageUrls.isNotEmpty
+        ? msg.imageUrls
+        : [msg.body ?? ''];
+    Navigator.of(context).push(PageRouteBuilder(
+      opaque:       false,
+      barrierColor: Colors.black87,
+      pageBuilder:  (_, __, ___) => _DmFullScreenGallery(
+        urls: urls, startIndex: startIndex),
+    ));
+  }
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-    children: [
-      ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: CachedNetworkImage(
-          imageUrl: msg.body ?? '', width: 200, height: 200, fit: BoxFit.cover,
-          placeholder: (_, __) => Container(width: 200, height: 200,
-              color: const Color(0xFF2D1B4E),
-              child: const Center(child: CircularProgressIndicator(
-                  color: Color(0xFF9B59B6)))),
-          errorWidget: (_, __, ___) => Container(width: 200, height: 200,
-              color: const Color(0xFF2D1B4E),
-              child: const Icon(Icons.broken_image, color: Colors.white38, size: 40)),
+  Widget build(BuildContext context) {
+    final urls = msg.imageUrls.isNotEmpty
+        ? msg.imageUrls
+        : [msg.body ?? ''];
+
+    return Column(
+      crossAxisAlignment: isMine
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: urls.length == 1
+              ? GestureDetector(
+                  onTap: () => _openFullScreen(context, 0),
+                  child: CachedNetworkImage(
+                    imageUrl: urls[0],
+                    width: 200, height: 200, fit: BoxFit.cover,
+                    placeholder: (_, __) => Container(
+                      width: 200, height: 200,
+                      color: const Color(0xFF2D1B4E),
+                      child: const Center(
+                        child: CircularProgressIndicator(
+                            color: Color(0xFF9B59B6)))),
+                    errorWidget: (_, __, ___) => Container(
+                      width: 200, height: 200,
+                      color: const Color(0xFF2D1B4E),
+                      child: const Icon(Icons.broken_image,
+                          color: Colors.white38, size: 40)),
+                  ),
+                )
+              // Multi-image grid
+              : SizedBox(
+                  width: 200,
+                  child: GridView.builder(
+                    shrinkWrap: true,
+                    physics:    const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount:   urls.length >= 3 ? 3 : 2,
+                      crossAxisSpacing: 2, mainAxisSpacing: 2,
+                      childAspectRatio: 1,
+                    ),
+                    itemCount:   urls.length.clamp(0, 6),
+                    itemBuilder: (_, i) => GestureDetector(
+                      onTap: () => _openFullScreen(context, i),
+                      child: Stack(fit: StackFit.expand, children: [
+                        CachedNetworkImage(
+                            imageUrl: urls[i], fit: BoxFit.cover),
+                        if (i == 5 && urls.length > 6)
+                          Container(
+                            color: Colors.black54,
+                            child: Center(
+                              child: Text('+${urls.length - 6}',
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 18,
+                                      fontWeight: FontWeight.bold)),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ),
+                ),
         ),
-      ),
-      const SizedBox(height: 2),
-      Text(timeago.format(msg.createdAt, locale: 'en_short'),
-          style: const TextStyle(color: Colors.white38, fontSize: 10)),
-    ],
+        const SizedBox(height: 2),
+        Text(timeago.format(msg.createdAt, locale: 'en_short'),
+            style: const TextStyle(color: Colors.white38, fontSize: 10)),
+      ],
+    );
+  }
+}
+
+// ── DM Full Screen Gallery ────────────────────────────────────────────────────
+
+class _DmFullScreenGallery extends StatefulWidget {
+  final List<String> urls;
+  final int          startIndex;
+  const _DmFullScreenGallery({required this.urls, required this.startIndex});
+  @override State<_DmFullScreenGallery> createState() => _DmFullScreenGalleryState();
+}
+
+class _DmFullScreenGalleryState extends State<_DmFullScreenGallery> {
+  late int _current;
+  @override void initState() { super.initState(); _current = widget.startIndex; }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: () => Navigator.pop(context),
+    child: Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(children: [
+        Center(
+          child: widget.urls.length == 1
+              ? InteractiveViewer(
+                  child: CachedNetworkImage(
+                      imageUrl: widget.urls[0], fit: BoxFit.contain))
+              : CarouselSlider(
+                  options: CarouselOptions(
+                    height:              MediaQuery.of(context).size.height,
+                    viewportFraction:    1.0,
+                    initialPage:         widget.startIndex,
+                    enableInfiniteScroll: false,
+                    onPageChanged: (i, _) => setState(() => _current = i),
+                  ),
+                  items: widget.urls.map((url) => InteractiveViewer(
+                    child: CachedNetworkImage(
+                        imageUrl: url, fit: BoxFit.contain),
+                  )).toList(),
+                ),
+        ),
+        Positioned(
+          top: MediaQuery.of(context).padding.top + 8, right: 12,
+          child: GestureDetector(
+            onTap: () => Navigator.pop(context),
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: const BoxDecoration(
+                  color: Colors.black54, shape: BoxShape.circle),
+              child: const Icon(Icons.close, color: Colors.white, size: 20),
+            ),
+          ),
+        ),
+        if (widget.urls.length > 1)
+          Positioned(
+            bottom: MediaQuery.of(context).padding.bottom + 20,
+            left: 0, right: 0,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(widget.urls.length, (i) => Container(
+                width: _current == i ? 16 : 6, height: 6,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(
+                  color: _current == i ? Colors.white : Colors.white38,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              )),
+            ),
+          ),
+      ]),
+    ),
   );
 }
 

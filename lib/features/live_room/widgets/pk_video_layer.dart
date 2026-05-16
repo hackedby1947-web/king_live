@@ -80,13 +80,14 @@ class _PkVideoLayerState extends State<PkVideoLayer> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // ── Two video boxes with spacing ──────────────────────────────────
+          // ── Two video boxes — full width, no gaps, equal height ─────────
           Positioned(
-            top:    topPad + 12,
-            bottom: bottomPad + 12,
-            left:   12,
-            right:  12,
+            top:    topPad,
+            bottom: bottomPad,
+            left:   0,
+            right:  0,
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
                   child: _VideoBox(
@@ -100,7 +101,8 @@ class _PkVideoLayerState extends State<PkVideoLayer> {
                         isOpponent: session.roomAAgoraUid == widget.opponentUid),
                   ),
                 ),
-                const SizedBox(width: 8),
+                // Thin divider only
+                Container(width: 2, color: Colors.black),
                 Expanded(
                   child: _VideoBox(
                     label:    session.roomBName,
@@ -197,16 +199,22 @@ class _PkVideoLayerState extends State<PkVideoLayer> {
     if (!widget.agora.isInitialized) return null;
     if (agoraUid == widget.localUid) return widget.agora.localVideoView();
 
-    // Opponent stream — use their channel
+    // Opponent stream — use second Agora engine (only if ready)
     if (isOpponent) {
-      final ch = widget.opponentChannelId;
-      if (ch != null && ch.isNotEmpty) {
-        return widget.agora.remoteVideoView(agoraUid, ch);
+      if (!widget.agora.pkEngineActive) {
+        // Engine not ready yet — show loading placeholder
+        return Container(
+          color: Colors.black,
+          child: const Center(
+            child: CircularProgressIndicator(
+              color: Color(0xFF9B59B6), strokeWidth: 2),
+          ),
+        );
       }
-      return null;
+      return widget.agora.pkRemoteVideoView(agoraUid);
     }
 
-    // Own room remote stream
+    // Own room remote stream (e.g. host seen from viewer side)
     if (widget.channelId.isNotEmpty) {
       return widget.agora.remoteVideoView(agoraUid, widget.channelId);
     }
