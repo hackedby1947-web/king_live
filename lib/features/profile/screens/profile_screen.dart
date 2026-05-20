@@ -959,9 +959,9 @@ class _QuickActions extends StatelessWidget {
     final items = [
       _QItem(Icons.emoji_events_rounded,  'Level',        const Color(0xFFFFD700), () {}),
       _QItem(Icons.card_giftcard_rounded,  'Daily Reward', const Color(0xFF27AE60), () => context.push('/daily-reward')),
-      _QItem(Icons.redeem_rounded,         'My Gifts',     const Color(0xFFE91E8C), () {}),
+      _QItem(Icons.live_tv_rounded,        'My Lives',     const Color(0xFFE91E8C), () => context.push('/my-lives')),
       _QItem(Icons.storefront_rounded,     'Shop',         const Color(0xFF3498DB), () => context.push('/shop')),
-      _QItem(Icons.receipt_long_rounded,   'Transactions', const Color(0xFFE67E22), () => context.push('/wallet')),
+      _QItem(Icons.receipt_long_rounded,   'Transactions', const Color(0xFFE67E22), () => context.push('/transactions')),
     ];
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

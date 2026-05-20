@@ -93,13 +93,21 @@ class AgoraService {
         },
 
         onRemoteVideoStateChanged: (connection, remoteUid, state, reason, elapsed) {
-          // state 0 = stopped, state 1 = starting, state 2 = decoding (playing)
-          // reason 5 = remote muted, reason 6 = remote unmuted
-          if (reason.index == 5) {
-            debugPrint('[Agora] Remote video muted uid=$remoteUid');
+          // state: 0=stopped, 1=starting, 2=decoding(playing), 3=frozen
+          // reason: 5=remote muted, 6=remote unmuted
+          debugPrint('[Agora] RemoteVideoState uid=$remoteUid state=${state.index} reason=${reason.index}');
+
+          if (state.index == 2) {
+            // Video is actively decoding — camera is ON regardless of reason
+            onRemoteVideoMuted?.call(remoteUid, false);
+          } else if (state.index == 0) {
+            // Video stopped — camera is OFF
+            onRemoteVideoMuted?.call(remoteUid, true);
+          } else if (reason.index == 5) {
+            // Explicitly muted by remote
             onRemoteVideoMuted?.call(remoteUid, true);
           } else if (reason.index == 6) {
-            debugPrint('[Agora] Remote video unmuted uid=$remoteUid');
+            // Explicitly unmuted by remote
             onRemoteVideoMuted?.call(remoteUid, false);
           }
         },

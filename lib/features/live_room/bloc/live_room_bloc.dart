@@ -369,16 +369,22 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     _eventSub = null;
 
     if (state.isHost) {
+      // Step 1: Broadcast stream.end to all audience FIRST — before disconnecting
+      // This ensures audience gets the signal before WS closes
+      if (_roomJoinSent) {
+        _realtime.sendStreamEnd(e.roomId);
+        await Future.delayed(const Duration(milliseconds: 300));
+      }
+
+      // Step 2: Call REST to mark room ended and get reward
       try {
         final result = await _roomApi.endRoom(e.roomId);
         final reward = result['diamond_reward'] as int? ?? 0;
         if (reward > 0) emit(state.copyWith(diamondReward: reward));
       } catch (_) {}
-      await Future.delayed(const Duration(milliseconds: 500));
     }
 
     // Send WS leave only if we successfully joined WS
-    // (_roomJoinSent = true means we actually sent room.join to server)
     if (_roomJoinSent) {
       _realtime.leaveRoom(e.roomId);
       debugPrint('[LiveRoomBloc] WS leave sent for ${e.roomId}');
@@ -466,6 +472,9 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     final ev = e.event;
     switch (ev.type) {
       case 'chat.message':
+        // Drop if for wrong room
+        final chatRoomId = ev.data['room_id'] as String?;
+        if (chatRoomId != null && state.roomId.isNotEmpty && chatRoomId != state.roomId) break;
         final incoming = ChatMessage.fromJson(ev.data);
         final existing = List<ChatMessage>.from(state.chatMessages);
         existing.add(incoming);
@@ -551,10 +560,12 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         ));
 
       case 'user.joined':
-        // FIX 4: Skip if this is our own join event.
-        // In video rooms the host occasionally gets their own event back.
         final joinedUserId = ev.data['user_id']?.toString() ?? '';
+        // Skip own join event
         if (joinedUserId == state.currentUserId) break;
+        // Skip host's join event — host is not a "viewer joining"
+        final hostId = state.host?['id']?.toString();
+        if (hostId != null && joinedUserId == hostId) break;
 
         final joined = {
           'user_id':  ev.data['user_id'],
@@ -969,6 +980,13 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       case 'room.bg_change':
         emit(state.copyWith(currentBgUrl: ev.data['bg_url'] as String?));
 
+      case 'room.admin_off':
+        // Admin force-stopped the stream — show special message to everyone
+        emit(state.copyWith(
+          streamEnded:  true,
+          adminForcedOff: true,
+        ));
+
       case 'room.ended':
         // If the host receives room.ended while they're in the background,
         // it's almost certainly caused by the server closing the WS after the
@@ -988,6 +1006,14 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
         ));
 
       case 'room.state':
+        // Ignore if this event is for a different room (happens during fast swipes)
+        final eventRoomId = ev.data['room_id'] as String?;
+        if (eventRoomId != null &&
+            state.roomId.isNotEmpty &&
+            eventRoomId != state.roomId) {
+          debugPrint('[LiveRoomBloc] Ignoring room.state for wrong room: $eventRoomId != ${state.roomId}');
+          break;
+        }
         final vc      = ev.data['viewer_count'] as int?;
         final rawChat = ev.data['recent_chat']  as List?;
 

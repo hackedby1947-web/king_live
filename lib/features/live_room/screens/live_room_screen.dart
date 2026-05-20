@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import 'dart:ui' as ui;
 import '../../party_video/party_video_picker.dart';
@@ -33,6 +34,7 @@ import '../widgets/music_panel.dart';
 import '../widgets/background_picker_panel.dart';
 import '../widgets/call_participants_overlay.dart';
 import '../widgets/video_layer.dart';
+import '../../../core/services/foreground_service.dart';
 
 class LiveRoomScreen extends StatefulWidget {
   final String  roomId;
@@ -72,12 +74,45 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           agoraToken: widget.preloadToken,
           channelId:  widget.preloadChannelId,
         ));
+
+    // Keep app alive in background — prevents OS from killing WS/Agora
+    // LiveForegroundService.start(
+    //   title: widget.isHost ? '🔴 You are live!' : '📺 Watching live',
+    //   body:  'Tap to return to the stream',
+    // );
+
+    //startLiveService();
   }
+
+  Future<void> startLiveService() async {
+
+  // Example check
+  bool granted = await Permission.ignoreBatteryOptimizations.isGranted;
+  PermissionStatus status = PermissionStatus.permanentlyDenied;
+  if (!granted) {
+    // Ask only once
+  status = await Permission.ignoreBatteryOptimizations.request();
+  }
+
+  if(status.isGranted)
+  {
+      LiveForegroundService.start(
+      title: widget.isHost
+          ? '🔴 You are live!'
+          : '📺 Watching live',
+      body: 'Tap to return to the stream',
+    );
+  }
+  // Start only after permission handled
+  
+}
+
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    LiveForegroundService.stop();
     context.read<LiveRoomBloc>().add(LeaveRoomEvent(widget.roomId));
     super.dispose();
   }
@@ -98,13 +133,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
       // Reconnect WS first so room.join is sent to the server.
       bloc.realtime.forceReconnect();
       if (bloc.state.isHost) {
-        // Then verify the room is still live via the REST API.
-        // _onVerifyRoom will clear _isHostInBackground when done:
-        //   • room still live  → clears flag, stream continues normally
-        //   • room ended       → clears flag, sets streamEnded: true → dialog shown
-        // This handles both short backgrounds (transient WS drop, room fine)
-        // and long backgrounds (server timed out and ended the room).
         bloc.add(VerifyRoomStillLiveEvent(widget.roomId));
+      } else if (bloc.state.isMeInCall) {
+        // Call participant came back from background — restore broadcaster role
+        // so their mic/camera publishes again. Without this they go silent.
+        Future.delayed(const Duration(milliseconds: 600), () {
+          if (!bloc.isClosed) {
+            bloc.agora.setClientRole(true, publishCamera: !bloc.state.isCameraOff);
+            if (!bloc.state.isMuted) {
+              bloc.agora.muteLocalAudio(false);
+            }
+          }
+        });
       }
     } else if (state == AppLifecycleState.detached) {
       // App is being killed — if host, end stream cleanly
@@ -241,6 +281,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         // Call rejected / full feedback for viewer
         // Stream ended — show dialog and go home (for everyone)
         if (state.streamEnded) {
+          final isAdminOff = state.adminForcedOff;
           showDialog(
             context: ctx,
             barrierDismissible: false,
@@ -248,15 +289,21 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
               backgroundColor: const Color(0xFF1A0A2E),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: Color(0xFF6C3483))),
-              title: const Row(children: [
-                Text('📺 ', style: TextStyle(fontSize: 20)),
-                Text('Stream Ended',
-                    style: TextStyle(color: Colors.white)),
+                  side: BorderSide(
+                      color: isAdminOff
+                          ? const Color(0xFFE74C3C)
+                          : const Color(0xFF6C3483))),
+              title: Row(children: [
+                Text(isAdminOff ? '🚫 ' : '📺 ',
+                    style: const TextStyle(fontSize: 20)),
+                Text(isAdminOff ? 'Stream Stopped' : 'Stream Ended',
+                    style: const TextStyle(color: Colors.white)),
               ]),
-              content: const Text(
-                'The host has ended the stream.',
-                style: TextStyle(color: Colors.white60),
+              content: Text(
+                isAdminOff
+                    ? 'This stream has been stopped by an administrator.'
+                    : 'The host has ended the stream.',
+                style: const TextStyle(color: Colors.white60),
               ),
               actions: [
                 SizedBox(
@@ -588,20 +635,26 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         if (state.roomType == RoomType.video &&
             state.callParticipants.isNotEmpty)
           Positioned(
-            top:   MediaQuery.of(ctx).padding.top + 64,
-            right: 8,
-            child: Column(
-              children: state.callParticipants.map((p) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _ParticipantTile(
-                  participant:   p,
-                  agora:         ctx.read<LiveRoomBloc>().agora,
-                  channelId:     state.channelId ?? '',
-                  isHost:        state.isHost,
-                  bloc:          ctx.read<LiveRoomBloc>(),
-                  currentUserId: state.currentUserId,
-                ),
-              )).toList(),
+            top:    MediaQuery.of(ctx).padding.top + 64,
+            right:  8,
+            bottom: 140, // leave room for controls at bottom
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: state.callParticipants
+                  .where((p) => p.userId != (state.host?['id']?.toString() ?? ''))
+                  .map((p) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _ParticipantTile(
+                    participant:   p,
+                    agora:         ctx.read<LiveRoomBloc>().agora,
+                    channelId:     state.channelId ?? '',
+                    isHost:        state.isHost,
+                    bloc:          ctx.read<LiveRoomBloc>(),
+                    currentUserId: state.currentUserId,
+                  ),
+                )).toList(),
+              ),
             ),
           ),
 

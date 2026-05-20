@@ -1,3 +1,4 @@
+import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:carousel_slider/carousel_slider.dart';
@@ -42,6 +43,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool             _hasMore    = true;
   int              _page       = 1;
   bool             _sending    = false;
+  bool             _hasText    = false;
   String?          _error;
   List<File>       _pendingImages = []; // for multiple image selection
 
@@ -56,6 +58,11 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _init();
+    // Reactive send/mic button
+    _ctrl.addListener(() {
+      final hasText = _ctrl.text.trim().isNotEmpty;
+      if (hasText != _hasText) setState(() => _hasText = hasText);
+    });
     _scroll.addListener(() {
       // Load older messages when scrolled to top
       if (_scroll.position.pixels <= 80 && !_loadingMore && _hasMore) {
@@ -531,8 +538,7 @@ class _ChatScreenState extends State<ChatScreen> {
             controller: _ctrl,
             style: const TextStyle(color: Colors.white, fontSize: 14),
             maxLines: 5, minLines: 1,
-            textInputAction: TextInputAction.send,
-            onSubmitted: (_) => _sendText(),
+            textInputAction: TextInputAction.newline,
             decoration: InputDecoration(
               hintText: 'Message...',
               hintStyle: const TextStyle(color: Colors.white38, fontSize: 14),
@@ -559,7 +565,7 @@ class _ChatScreenState extends State<ChatScreen> {
         const SizedBox(width: 8),
         // Mic or Send button
         GestureDetector(
-          onTap: _ctrl.text.trim().isEmpty
+          onTap: !_hasText
               ? _startRecording
               : (_sending ? null : _sendText),
           child: Container(
@@ -573,7 +579,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: CircularProgressIndicator(
                         color: Colors.white, strokeWidth: 2))
                 : Icon(
-                    _ctrl.text.trim().isEmpty ? Icons.mic : Icons.send,
+                    _hasText ? Icons.send : Icons.mic,
                     color: Colors.white, size: 20),
           ),
         ),
@@ -630,8 +636,40 @@ class _TextBubble extends StatelessWidget {
   final bool isMine;
   const _TextBubble({required this.msg, required this.isMine});
 
+  // Detect URLs in text and split into parts
+  List<_TextPart> _parseParts(String text) {
+    final urlRegex = RegExp(
+      r'(https?://[^\s]+)',
+      caseSensitive: false,
+    );
+    final parts = <_TextPart>[];
+    int last = 0;
+    for (final match in urlRegex.allMatches(text)) {
+      if (match.start > last) {
+        parts.add(_TextPart(text.substring(last, match.start), false));
+      }
+      parts.add(_TextPart(match.group(0)!, true));
+      last = match.end;
+    }
+    if (last < text.length) {
+      parts.add(_TextPart(text.substring(last), false));
+    }
+    return parts.isEmpty ? [_TextPart(text, false)] : parts;
+  }
+
+  Future<void> _openUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri != null && await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final text  = msg.body ?? '';
+    final parts = _parseParts(text);
+    final hasLinks = parts.any((p) => p.isLink);
+
     return Column(
       crossAxisAlignment:
           isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -650,10 +688,36 @@ class _TextBubble extends StatelessWidget {
                 bottomRight: Radius.circular(isMine ? 4 : 16),
               ),
             ),
-            child: Text(msg.body ?? '',
-                style: const TextStyle(
-                    color: Colors.white, fontSize: 14, height: 1.4),
-                softWrap: true),
+            child: hasLinks
+                ? RichText(
+                    text: TextSpan(
+                      children: parts.map((p) {
+                        if (p.isLink) {
+                          return WidgetSpan(
+                            child: GestureDetector(
+                              onTap: () => _openUrl(p.text),
+                              child: Text(p.text,
+                                  style: const TextStyle(
+                                      color:      Color(0xFF5DADE2),
+                                      fontSize:   14,
+                                      height:     1.4,
+                                      decoration: TextDecoration.underline,
+                                      decorationColor: Color(0xFF5DADE2))),
+                            ),
+                          );
+                        }
+                        return TextSpan(
+                          text: p.text,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 14, height: 1.4),
+                        );
+                      }).toList(),
+                    ),
+                  )
+                : Text(text,
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: 14, height: 1.4),
+                    softWrap: true),
           ),
         ),
         const SizedBox(height: 2),
@@ -662,6 +726,12 @@ class _TextBubble extends StatelessWidget {
       ],
     );
   }
+}
+
+class _TextPart {
+  final String text;
+  final bool   isLink;
+  const _TextPart(this.text, this.isLink);
 }
 
 // ── Image Bubble ──────────────────────────────────────────────────────────────

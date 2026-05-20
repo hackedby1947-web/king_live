@@ -158,6 +158,9 @@ class RealtimeService {
     _currentRoomId = null;
   }
 
+  void sendStreamEnd(String roomId) =>
+      _send({'type': 'stream.end', 'room_id': roomId});
+
   void leaveRoom(String roomId) {
     _send({'type': 'room.leave', 'room_id': roomId});
     if (_currentRoomId == roomId) _currentRoomId = null;

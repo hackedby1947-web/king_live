@@ -87,17 +87,18 @@ class LiveRoomState {
   final int?         hostUid;
   final int           currentUserLevel;
   final LevelUpEvent? levelUpEvent;
-  final bool          pkEngineReady;
+  final bool          pkEngineReady;     // second Agora engine ready for PK
+  final bool          adminForcedOff;    // admin stopped the stream
   final bool          isHostSpeaking;
-  final bool         isScreenSharing;      // video is playing in room
-  final int?         screenShareUid;       // unused — kept for compat
-  final String?      partyVideoUrl;        // current video URL playing
-  final double       videoPosition;        // current playback position in seconds
-  final bool         videoIsPlaying;       // play/pause state
-  final int?         videoSyncTimestamp;   // server timestamp when position was recorded
-  final Offset       videoBoxOffset;       // draggable position
+  final bool         isScreenSharing;
+  final int?         screenShareUid;
+  final String?      partyVideoUrl;
+  final double       videoPosition;
+  final bool         videoIsPlaying;
+  final int?         videoSyncTimestamp;
+  final Offset       videoBoxOffset;
   final bool         chatVisible;
-  final Map<int, String> seatEmojis; // seatIndex → emoji char, cleared after animation
+  final Map<int, String> seatEmojis;
   final bool         isBanned;
   final BanInfo?     banInfo;
   final int          userCoinBalance;
@@ -109,9 +110,9 @@ class LiveRoomState {
   final bool         callRequestPending;
   final String?      pkChannelId;
   final int?         pkOpponentUid;
-  final String?      pkOpponentChannelId;  // opponent's main room channel
-  final String?      pkOpponentToken;      // token to subscribe to opponent
-  final int?         pkOpponentStreamUid;  // opponent host's agora uid
+  final String?      pkOpponentChannelId;
+  final String?      pkOpponentToken;
+  final int?         pkOpponentStreamUid;
   final String?      callFeedback;
   final String?      giftError;
   final bool         isFollowingHost;
@@ -124,10 +125,10 @@ class LiveRoomState {
   final bool                   isMusicPlaying;
   final CallRequest?          pendingCallRequest;
   final bool pkBlocked;
-  final bool isRandomPkEnabled;      // host toggled random PK search
-  final Map<String, dynamic>? pendingRandomPkInvite; // incoming random invite
+  final bool isRandomPkEnabled;
+  final Map<String, dynamic>? pendingRandomPkInvite;
   final int  diamondReward;
-  final bool streamEnded; // set when host ends stream with reward
+  final bool streamEnded;
 
   const LiveRoomState({
     this.roomId             = '',
@@ -153,9 +154,10 @@ class LiveRoomState {
     this.channelId,
     this.agoraToken,
     this.hostUid,
-    this.currentUserLevel = 1,
+    this.currentUserLevel  = 1,
     this.levelUpEvent,
     this.pkEngineReady     = false,
+    this.adminForcedOff    = false,
     this.isHostSpeaking    = false,
     this.isScreenSharing   = false,
     this.screenShareUid,
@@ -227,8 +229,9 @@ class LiveRoomState {
     int?          hostUid,
     int?          currentUserLevel,
     LevelUpEvent? levelUpEvent,
-    bool          clearLevelUp = false,
+    bool          clearLevelUp    = false,
     bool?         pkEngineReady,
+    bool?         adminForcedOff,
     bool?         isHostSpeaking,
     bool?         isScreenSharing,
     int?          screenShareUid,
@@ -263,7 +266,6 @@ class LiveRoomState {
     bool          clearCallFeedback = false,
     bool?         isFollowingHost,
     Map<String, dynamic>? pendingPkInvite,
-    //bool          clearPkInvite      = false,
     bool?         isRandomPkEnabled,
     Map<String, dynamic>? pendingRandomPkInvite,
     bool          clearRandomPkInvite = false,
@@ -314,6 +316,7 @@ class LiveRoomState {
         currentUserLevel:    currentUserLevel   ?? this.currentUserLevel,
         levelUpEvent:        clearLevelUp ? null : (levelUpEvent ?? this.levelUpEvent),
         pkEngineReady:       pkEngineReady      ?? this.pkEngineReady,
+        adminForcedOff:      adminForcedOff     ?? this.adminForcedOff,
         isHostSpeaking:      isHostSpeaking     ?? this.isHostSpeaking,
         isScreenSharing:     clearVideo ? false : (isScreenSharing ?? this.isScreenSharing),
         screenShareUid:      clearScreenShare ? null : (screenShareUid ?? this.screenShareUid),
@@ -342,7 +345,6 @@ class LiveRoomState {
         callFeedback:         clearCallFeedback ? null : (callFeedback ?? this.callFeedback),
         giftError:            clearGiftError    ? null : (giftError    ?? this.giftError),
         isFollowingHost:      isFollowingHost      ?? this.isFollowingHost,
-        //pendingPkInvite:     clearPkInvite ? null : (pendingPkInvite ?? this.pendingPkInvite),
         callParticipants:   callParticipants   ?? this.callParticipants,
         isMeInCall:         isMeInCall         ?? this.isMeInCall,
         seatRequestPending: seatRequestPending ?? this.seatRequestPending,

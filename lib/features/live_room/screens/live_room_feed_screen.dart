@@ -98,7 +98,7 @@ class _LiveRoomFeedScreenState extends State<LiveRoomFeedScreen> {
   void _onPageChanged(int index) {
     // Debounce — wait 150ms before treating page as settled
     _pageDebounce?.cancel();
-    _pageDebounce = Timer(const Duration(milliseconds: 150), () {
+    _pageDebounce = Timer(const Duration(milliseconds: 400), () {
       if (mounted) {
         setState(() => _current = index);
         _precacheAdjacent(index);

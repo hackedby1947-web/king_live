@@ -28,6 +28,8 @@ import '../../features/profile/bloc/profile_bloc.dart';
 import '../../features/profile/screens/profile_screen.dart';
 import '../../features/splash/splash_screen.dart';
 import '../../features/daily_reward/daily_reward_screen.dart';
+import '../../features/transactions/transactions_screen.dart';
+import '../../features/my_lives/my_lives_screen.dart';
 import '../../features/wallet/wallet_screen.dart';
 import '../../features/chat/bloc/chat_bloc.dart';
 import '../../features/chat/screens/conversations_screen.dart';
@@ -160,7 +162,9 @@ class AppRouter {
         },
       ),
 
-      GoRoute(path: '/daily-reward', builder: (_, __) => const DailyRewardScreen()),
+      GoRoute(path: '/daily-reward',   builder: (_, __) => const DailyRewardScreen()),
+      GoRoute(path: '/transactions',   builder: (_, __) => const TransactionsScreen()),
+      GoRoute(path: '/my-lives',       builder: (_, __) => const MyLivesScreen()),
       GoRoute(path: '/wallet', builder: (_, __) => const WalletScreen()),
 
       GoRoute(path: '/discover', builder: (_, __) => const DiscoverScreen()),
