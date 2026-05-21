@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:uuid/uuid.dart';
 
 import '../api/reel_api.dart';
 import '../models/reel_models.dart';
@@ -39,6 +40,7 @@ class ReelState {
   final bool              feedLoading;
   final bool              feedHasMore;
   final int               feedPage;
+  final String?           sessionToken; // UUID for no-repeat session
   final String?           feedError;
 
   final List<ReelComment> comments;
@@ -58,6 +60,7 @@ class ReelState {
     this.feedLoading      = false,
     this.feedHasMore      = true,
     this.feedPage         = 1,
+    this.sessionToken     = null,
     this.feedError,
     this.comments         = const [],
     this.commentsLoading  = false,
@@ -75,6 +78,8 @@ class ReelState {
     bool?              feedLoading,
     bool?              feedHasMore,
     int?               feedPage,
+    String?            sessionToken,
+    bool               clearSession = false,
     String?            feedError,
     List<ReelComment>? comments,
     bool?              commentsLoading,
@@ -90,6 +95,7 @@ class ReelState {
     feedLoading:     feedLoading     ?? this.feedLoading,
     feedHasMore:     feedHasMore     ?? this.feedHasMore,
     feedPage:        feedPage        ?? this.feedPage,
+    sessionToken:    clearSession ? null : (sessionToken ?? this.sessionToken),
     feedError:       feedError,
     comments:        comments        ?? this.comments,
     commentsLoading: commentsLoading ?? this.commentsLoading,
@@ -123,13 +129,18 @@ class ReelBloc extends Bloc<ReelEvent, ReelState> {
   }
 
   Future<void> _onLoad(LoadReelFeedEvent e, Emitter<ReelState> emit) async {
-    emit(state.copyWith(feedLoading: true, feed: [], feedPage: 1));
+    // New session token each time user opens reels — ensures no repeats
+    final token = DateTime.now().millisecondsSinceEpoch.toString() +
+        '-' + (e.hashCode.abs().toString());
+    emit(state.copyWith(feedLoading: true, feed: [], feedPage: 1,
+        sessionToken: token));
     try {
-      final reels = await _api.getFeed(page: 1);
+      final res   = await _api.getFeed(sessionToken: token);
+      final reels = res['reels'] as List<Reel>;
       emit(state.copyWith(
         feed:        reels,
         feedLoading: false,
-        feedHasMore: reels.length >= 10,
+        feedHasMore: res['has_more'] as bool? ?? reels.length >= 10,
         feedPage:    2,
       ));
     } catch (e) {
@@ -141,11 +152,12 @@ class ReelBloc extends Bloc<ReelEvent, ReelState> {
     if (!state.feedHasMore || state.feedLoading) return;
     emit(state.copyWith(feedLoading: true));
     try {
-      final reels = await _api.getFeed(page: state.feedPage);
+      final res   = await _api.getFeed(sessionToken: state.sessionToken);
+      final reels = res['reels'] as List<Reel>;
       emit(state.copyWith(
         feed:        [...state.feed, ...reels],
         feedLoading: false,
-        feedHasMore: reels.length >= 10,
+        feedHasMore: res['has_more'] as bool? ?? reels.length >= 10,
         feedPage:    state.feedPage + 1,
       ));
     } catch (_) {

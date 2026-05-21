@@ -1,16 +1,15 @@
-import 'dart:isolate';
 import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // ── Entry point for the foreground task isolate ───────────────────────────────
-// Must be a top-level function annotated with @pragma('vm:entry-point')
 
 @pragma('vm:entry-point')
 void startCallback() {
   FlutterForegroundTask.setTaskHandler(_LiveTaskHandler());
 }
 
-// ── Task handler — runs in background isolate ─────────────────────────────────
+// ── Task handler ──────────────────────────────────────────────────────────────
 
 class _LiveTaskHandler extends TaskHandler {
   @override
@@ -18,7 +17,6 @@ class _LiveTaskHandler extends TaskHandler {
 
   @override
   Future<void> onRepeatEvent(DateTime timestamp) async {
-    // Ping every 5 seconds to keep the process alive
     FlutterForegroundTask.sendDataToMain('ping');
   }
 
@@ -43,7 +41,10 @@ class _LiveTaskHandler extends TaskHandler {
 // ── Public API ────────────────────────────────────────────────────────────────
 
 class LiveForegroundService {
-  static bool _initialized = false;
+  static bool _initialized        = false;
+  static bool _batteryPromptShown = false; // in-memory guard for this session
+
+  static const _batteryPromptKey = 'battery_opt_requested';
 
   static void _init() {
     if (_initialized) return;
@@ -70,6 +71,34 @@ class LiveForegroundService {
     );
   }
 
+  /// Request battery optimization exemption ONCE EVER.
+  /// Stores a flag in SharedPreferences so we never ask again.
+  static Future<void> _requestBatteryOptOnce() async {
+    // In-memory check — skip if already requested this session
+    if (_batteryPromptShown) return;
+
+    // Check if system already granted
+    final alreadyIgnoring =
+        await FlutterForegroundTask.isIgnoringBatteryOptimizations;
+    if (alreadyIgnoring) {
+      _batteryPromptShown = true;
+      return;
+    }
+
+    // Check persistent flag — only show dialog once ever
+    final prefs     = await SharedPreferences.getInstance();
+    final requested = prefs.getBool(_batteryPromptKey) ?? false;
+    if (requested) {
+      _batteryPromptShown = true;
+      return;
+    }
+
+    // Show dialog for the first and only time
+    _batteryPromptShown = true;
+    await prefs.setBool(_batteryPromptKey, true);
+    await FlutterForegroundTask.requestIgnoreBatteryOptimization();
+  }
+
   /// Call when entering a live room (host or viewer)
   static Future<void> start({
     required String title,
@@ -77,10 +106,8 @@ class LiveForegroundService {
   }) async {
     _init();
 
-    // Request battery optimization exemption on Android
-    if (!await FlutterForegroundTask.isIgnoringBatteryOptimizations) {
-      await FlutterForegroundTask.requestIgnoreBatteryOptimization();
-    }
+    // Request battery exemption only once ever — never shows dialog again
+    await _requestBatteryOptOnce();
 
     final isRunning = await FlutterForegroundTask.isRunningService;
     if (isRunning) {

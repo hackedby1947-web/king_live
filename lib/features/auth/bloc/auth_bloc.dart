@@ -30,7 +30,6 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<SendOtpEvent>(_onSendOtp);
     on<VerifyOtpEvent>(_onVerifyOtp);
     on<LogoutEvent>(_onLogout);
-    on<RefreshUserEvent>(_onRefreshUser);
     on<GoogleLoginEvent>(_onGoogleLogin);
   }
 
@@ -113,7 +112,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       GoogleLoginEvent e, Emitter<AuthState> emit) async {
     emit(AuthLoading());
     try {
-      // Sign in with Google
+      // Sign out first to force account picker — prevents auto-selecting cached account
+      await _googleSignIn.signOut();
       final account = await _googleSignIn.signIn();
       if (account == null) {
         emit(AuthError('Google sign-in cancelled.'));
@@ -139,19 +139,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     }
   }
 
-  Future<void> _onRefreshUser(
-      RefreshUserEvent e, Emitter<AuthState> emit) async {
-    try {
-      final user = await _authApi.me();
-      emit(AuthAuthenticated(user));
-    } catch (_) {}
-  }
-
   Future<void> _onLogout(LogoutEvent e, Emitter<AuthState> emit) async {
-    _realtime.disconnect(); // disconnect WS before clearing token
+    _realtime.disconnect();
     await _storage.delete(key: 'auth_token');
     try { await _authApi.logout(); } catch (_) {}
+    // Sign out of Google so account picker shows on next login
+    try { await _googleSignIn.signOut(); } catch (_) {}
     emit(AuthUnauthenticated());
+
   }
 
   String _clean(Object ex) {

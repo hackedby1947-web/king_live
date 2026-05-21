@@ -41,23 +41,41 @@ class AppRouter {
 
   static final navigatorKey = GlobalKey<NavigatorState>();
 
+  /// Call this after logout to force navigate to /auth
+  static void goToLogin() {
+    navigatorKey.currentContext?.go('/auth');
+  }
+
   static final router = GoRouter(
     navigatorKey:    navigatorKey,
     initialLocation: '/',
     redirect: (context, state) {
       if (state.matchedLocation == '/') return null;
+
+      // Deep link handling
       final uri = state.uri;
       if (uri.scheme == 'kinglive' && uri.host == 'live') {
         final roomId = uri.pathSegments.isNotEmpty ? uri.pathSegments.first : '';
         if (roomId.isNotEmpty) return '/live/$roomId';
       }
-      if (state.matchedLocation == '/auth' ||
-          state.matchedLocation == '/register') {
-        try {
-          final authBloc = context.read<AuthBloc>();
-          if (authBloc.state is AuthAuthenticated) return '/home';
-        } catch (_) {}
-      }
+
+      try {
+        final authBloc  = context.read<AuthBloc>();
+        final authState = authBloc.state;
+        final loc       = state.matchedLocation;
+        final isAuthPage = loc == '/auth' || loc == '/register';
+
+        // If logged out — redirect everything to /auth except auth pages
+        if (authState is AuthUnauthenticated) {
+          return isAuthPage ? null : '/auth';
+        }
+
+        // If logged in — redirect away from auth pages to home
+        if (authState is AuthAuthenticated && isAuthPage) {
+          return '/home';
+        }
+      } catch (_) {}
+
       return null;
     },
     routes: [
@@ -65,18 +83,12 @@ class AppRouter {
 
       GoRoute(
         path:    '/auth',
-        builder: (_, __) => BlocProvider(
-          create: (_) => getIt<AuthBloc>(),
-          child:  const LoginScreen(),
-        ),
+        builder: (_, __) => const LoginScreen(),
       ),
 
       GoRoute(
         path:    '/register',
-        builder: (_, __) => BlocProvider(
-          create: (_) => getIt<AuthBloc>(),
-          child:  const RegisterScreen(),
-        ),
+        builder: (_, __) => const RegisterScreen(),
       ),
 
       GoRoute(

@@ -10,10 +10,16 @@ class ReelApi {
 
   // ── Feed ──────────────────────────────────────────────────────────────────
 
-  Future<List<Reel>> getFeed({int page = 1}) async {
-    final res  = await _client.get('/reels', params: {'page': page});
-    final list = (res as Map<String, dynamic>)['data'] as List? ?? [];
-    return list.whereType<Map<String, dynamic>>().map(Reel.fromJson).toList();
+  Future<Map<String, dynamic>> getFeed({String? sessionToken}) async {
+    final res  = await _client.get('/reels', params: {
+      if (sessionToken != null) 'session_token': sessionToken,
+    });
+    final map  = res as Map<String, dynamic>;
+    final list = map['data'] as List? ?? [];
+    return {
+      'reels':    list.whereType<Map<String, dynamic>>().map(Reel.fromJson).toList(),
+      'has_more': map['has_more'] as bool? ?? false,
+    };
   }
 
   // ── Upload ────────────────────────────────────────────────────────────────

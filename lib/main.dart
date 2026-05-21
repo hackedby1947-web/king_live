@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'features/auth/bloc/auth_bloc.dart';
-//import 'features/auth/bloc/auth_state.dart';
 import 'package:app_links/app_links.dart';
 import 'package:go_router/go_router.dart';
 
@@ -149,6 +148,10 @@ class _KingLiveAppState extends State<KingLiveApp> with WidgetsBindingObserver {
           listener: (context, state) {
             if (state is AuthAuthenticated && _pendingRoomId != null) {
               _navigatePendingLink();
+            }
+            // Navigate to login on logout
+            if (state is AuthUnauthenticated) {
+              AppRouter.router.go('/auth');
             }
           },
           child: MaterialApp.router(

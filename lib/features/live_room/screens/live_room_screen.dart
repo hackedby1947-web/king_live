@@ -76,10 +76,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         ));
 
     // Keep app alive in background — prevents OS from killing WS/Agora
-    // LiveForegroundService.start(
-    //   title: widget.isHost ? '🔴 You are live!' : '📺 Watching live',
-    //   body:  'Tap to return to the stream',
-    // );
+    LiveForegroundService.start(
+      title: widget.isHost ? '🔴 You are live!' : '📺 Watching live',
+      body:  'Tap to return to the stream',
+    );
 
     //startLiveService();
   }
@@ -96,12 +96,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
 
   if(status.isGranted)
   {
-      LiveForegroundService.start(
-      title: widget.isHost
-          ? '🔴 You are live!'
-          : '📺 Watching live',
-      body: 'Tap to return to the stream',
-    );
+      
   }
   // Start only after permission handled
   
