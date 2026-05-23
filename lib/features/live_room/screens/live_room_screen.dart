@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import 'dart:ui' as ui;
 import '../../party_video/party_video_picker.dart';
@@ -24,6 +23,8 @@ import '../widgets/chat_overlay.dart';
 import '../widgets/gift_animation_layer.dart';
 import '../widgets/gift_panel.dart';
 import '../widgets/live_controls.dart';
+import '../widgets/voice_changer_sheet.dart';
+import '../widgets/global_notify_overlay.dart';
 import '../widgets/pk_battle_bar.dart';
 import '../widgets/pk_video_layer.dart';
 import '../widgets/pk_invite_overlay.dart';
@@ -75,38 +76,30 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           channelId:  widget.preloadChannelId,
         ));
 
+    // Attach global notify queue to this overlay context
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        GlobalNotifyQueue.instance.attach(context);
+        context.read<LiveRoomBloc>().onGlobalNotify = (data) {
+          GlobalNotifyQueue.instance.enqueue(
+              GlobalNotifyData.fromJson(data));
+        };
+      }
+    });
+
     // Keep app alive in background — prevents OS from killing WS/Agora
     LiveForegroundService.start(
       title: widget.isHost ? '🔴 You are live!' : '📺 Watching live',
       body:  'Tap to return to the stream',
     );
-
-    //startLiveService();
   }
-
-  Future<void> startLiveService() async {
-
-  // Example check
-  bool granted = await Permission.ignoreBatteryOptimizations.isGranted;
-  PermissionStatus status = PermissionStatus.permanentlyDenied;
-  if (!granted) {
-    // Ask only once
-  status = await Permission.ignoreBatteryOptimizations.request();
-  }
-
-  if(status.isGranted)
-  {
-      
-  }
-  // Start only after permission handled
-  
-}
-
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    GlobalNotifyQueue.instance.detach();
+    context.read<LiveRoomBloc>().onGlobalNotify = null;
     LiveForegroundService.stop();
     context.read<LiveRoomBloc>().add(LeaveRoomEvent(widget.roomId));
     super.dispose();
@@ -485,19 +478,24 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         // ── Video / Audio background ──────────────────────────────────────
         if (state.roomType == RoomType.video && state.pkSession != null)
           // PK split screen replaces normal video
-          PkVideoLayer(
-            key:                ValueKey('pk_${state.pkEngineReady}'),
-            session:            state.pkSession!,
-            agora:              ctx.read<LiveRoomBloc>().agora,
-            channelId:          state.channelId ?? '',
-            opponentChannelId:  state.pkOpponentChannelId,
-            opponentToken:      state.pkOpponentToken,
-            isHost:             state.isHost,
-            localUid:           int.tryParse(state.currentUserId) ?? 0,
-            opponentUid:        state.pkOpponentStreamUid
-                ?? state.pkOpponentUid
-                ?? state.pkSession!.roomBAgoraUid,
-          )
+          Builder(builder: (ctx2) {
+            final pk       = state.pkSession!;
+            final inRoomA  = state.roomId == pk.roomAId;
+            final fallback = inRoomA ? pk.roomBAgoraUid : pk.roomAAgoraUid;
+            return PkVideoLayer(
+              key:               ValueKey('pk_${state.pkEngineReady}'),
+              session:           pk,
+              agora:             ctx.read<LiveRoomBloc>().agora,
+              channelId:         state.channelId ?? '',
+              opponentChannelId: state.pkOpponentChannelId,
+              opponentToken:     state.pkOpponentToken,
+              isHost:            state.isHost,
+              localUid:          int.tryParse(state.currentUserId) ?? 0,
+              opponentUid:       state.pkOpponentStreamUid
+                  ?? state.pkOpponentUid
+                  ?? fallback,
+            );
+          })
         else if (state.roomType == RoomType.video)
           VideoLayer(
             agora:               ctx.read<LiveRoomBloc>().agora,
@@ -780,6 +778,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                       child: BackgroundPickerPanel(roomId: state.roomId),
                     ),
                   )
+                : null,
+            // Show voice changer for anyone who can speak:
+            // host in any audio room, or seated participant in audio board,
+            // or call participant in video room
+            onVoiceChanger: (state.isHost ||
+                state.isMeInCall ||
+                state.seats.any((s) =>
+                    s.userId != null && s.userId == state.currentUserId))
+                ? () => VoiceChangerSheet.show(
+                    ctx, ctx.read<LiveRoomBloc>().agora)
                 : null,
             onBeauty: ((state.isHost || state.isMeInCall) && state.roomType == RoomType.video)
                 ? () => _openBeauty(ctx)

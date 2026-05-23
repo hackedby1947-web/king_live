@@ -252,6 +252,51 @@ class AgoraService {
     debugPrint('[Agora] Camera ${muted ? "off" : "on"} — publishing=${!muted}');
   }
 
+  // ── Voice Effects ─────────────────────────────────────────────────────────
+
+  String? _activeVoiceEffect;
+  String? get activeVoiceEffect => _activeVoiceEffect;
+
+  /// Apply a voice effect preset. Pass null to turn off.
+  Future<void> setVoiceEffect(String? effectKey) async {
+    if (_engine == null) return;
+
+    // Reset all effects first
+    await _engine!.setVoiceConversionPreset(VoiceConversionPreset.voiceConversionOff);
+    await _engine!.setAudioEffectPreset(AudioEffectPreset.audioEffectOff);
+    await _engine!.setLocalVoicePitch(1.0);
+
+    _activeVoiceEffect = effectKey;
+    if (effectKey == null) return;
+
+    switch (effectKey) {
+      case 'child':
+        // High pitch + sweet preset = convincing child voice
+        await _engine!.setVoiceConversionPreset(VoiceConversionPreset.voiceChangerSweet);
+        await _engine!.setLocalVoicePitch(1.7);
+      case 'female':
+        await _engine!.setVoiceConversionPreset(VoiceConversionPreset.voiceChangerSweet);
+      case 'male':
+        await _engine!.setVoiceConversionPreset(VoiceConversionPreset.voiceChangerSolid);
+      case 'giant':
+        await _engine!.setVoiceConversionPreset(VoiceConversionPreset.voiceChangerDarthVader);
+        await _engine!.setLocalVoicePitch(0.6);
+      case 'robot':
+        await _engine!.setVoiceConversionPreset(VoiceConversionPreset.voiceChangerShinChan);
+      case 'chipmunk':
+        await _engine!.setLocalVoicePitch(1.9);
+      case 'oldman':
+        await _engine!.setVoiceConversionPreset(VoiceConversionPreset.voiceChangerBass);
+        await _engine!.setLocalVoicePitch(0.75);
+      case 'ktv':
+        await _engine!.setAudioEffectPreset(AudioEffectPreset.roomAcousticsKtv);
+      case 'ethereal':
+        await _engine!.setAudioEffectPreset(AudioEffectPreset.roomAcousticsEthereal);
+      case 'bass':
+        await _engine!.setVoiceConversionPreset(VoiceConversionPreset.voiceChangerBass);
+    }
+  }
+
   Future<void> switchCamera() async {
     await _engine?.switchCamera();
   }
@@ -529,6 +574,7 @@ class AgoraService {
     onUserJoined    = null;
     onUserOffline        = null;
     onRemoteVideoMuted   = null;
+    _activeVoiceEffect   = null;
     onUserSpeaking  = null;
     onJoinedChannel = null;
     onError         = null;

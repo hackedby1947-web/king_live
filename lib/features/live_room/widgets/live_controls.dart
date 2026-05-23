@@ -15,6 +15,7 @@ class LiveControls extends StatefulWidget {
   final VoidCallback  onToggleCamera;
   final VoidCallback  onSwitchCamera;
   final VoidCallback? onBeauty;
+  final VoidCallback? onVoiceChanger;
   final VoidCallback? onEnd;
   final VoidCallback? onPk;
   final VoidCallback? onFollow;
@@ -48,6 +49,7 @@ class LiveControls extends StatefulWidget {
     required this.onToggleCamera,
     required this.onSwitchCamera,
     this.onBeauty,
+    this.onVoiceChanger,
     this.onEnd,
     this.onPk,
     this.onFollow,
@@ -306,6 +308,16 @@ class _ExpandedTray extends StatelessWidget {
       ));
     }
 
+    // Voice FX — visible to anyone who can speak (host, seated, call participant)
+    if (ctrl.onVoiceChanger != null) {
+      add(_Btn(
+        icon:  Icons.mic_external_on_rounded,
+        label: 'Voice FX',
+        onTap: () { onClose(); ctrl.onVoiceChanger!(); },
+        color: const Color(0xFF9B59B6),
+      ));
+    }
+
     if (ctrl.isHost) {
       // PK
       if (ctrl.onPk != null) {
@@ -337,7 +349,6 @@ class _ExpandedTray extends StatelessWidget {
         ));
       }
 
-      // Beauty
       if (ctrl.isVideoRoom && ctrl.onBeauty != null) {
         add(_Btn(
           icon:   Icons.auto_fix_high,

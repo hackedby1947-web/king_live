@@ -77,7 +77,7 @@ class ChatApi {
       int conversationId, String voiceUrl, int durationSeconds) async {
     final res = await _client.post(
       '/dm/conversations/$conversationId/messages/voice',
-      data: {'voice_url': voiceUrl, 'duration': durationSeconds},
+      data: {'audio_url': voiceUrl, 'duration': durationSeconds},
     );
     return DmMessage.fromJson(
         (res as Map<String, dynamic>)['message'] as Map<String, dynamic>);
@@ -87,7 +87,7 @@ class ChatApi {
     final res = await _client.post('/dm/voice-upload-url',
         data: {'ext': 'm4a', 'duration': durationSeconds});
     final uploadUrl = (res as Map<String, dynamic>)['upload_url'] as String;
-    final cdnUrl    = (res['cdn_url'] ?? res['file_url']) as String;
+    final cdnUrl    = (res['audio_url'] ?? res['cdn_url'] ?? res['file_url'])?.toString() ?? '';
 
     final dio = Dio();
     await dio.put(
@@ -120,7 +120,7 @@ class ChatApi {
     final ext = file.path.split('.').last.toLowerCase();
     final res = await _client.post('/dm/image-upload-url', data: {'ext': ext});
     final uploadUrl = (res as Map<String, dynamic>)['upload_url'] as String;
-    final cdnUrl    = (res['cdn_url'] ?? res['file_url']) as String;
+    final cdnUrl    = (res['audio_url'] ?? res['cdn_url'] ?? res['file_url'])?.toString() ?? '';
 
     // 2. Upload directly to S3 via presigned URL
     final dio = Dio();

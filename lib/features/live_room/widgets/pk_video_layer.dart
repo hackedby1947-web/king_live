@@ -1,22 +1,19 @@
 import 'dart:async';
-
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/models/pk_session.dart';
 import '../../../core/services/agora_service.dart';
 
-/// PK battle split screen.
-/// Both halves are boxed with padding from top (top bar) and bottom (controls).
-/// Left = challenger (room A), Right = target (room B).
 class PkVideoLayer extends StatefulWidget {
   final PkSession    session;
   final AgoraService agora;
-  final String       channelId;          // current room's channel (own stream)
-  final String?      opponentChannelId;  // opponent's room channel
-  final String?      opponentToken;      // token to subscribe to opponent
+  final String       channelId;
+  final String?      opponentChannelId;
+  final String?      opponentToken;
   final bool         isHost;
-  final int          localUid;           // current user's Agora UID
-  final int          opponentUid;        // opponent host's Agora UID
+  final int          localUid;
+  final int          opponentUid;
 
   const PkVideoLayer({
     super.key,
@@ -58,34 +55,37 @@ class _PkVideoLayerState extends State<PkVideoLayer> {
   }
 
   @override
-  void dispose() {
-    _timer.cancel();
-    super.dispose();
-  }
+  void dispose() { _timer.cancel(); super.dispose(); }
 
   String _fmt(int s) =>
       '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
-    final session    = widget.session;
-    final isEnded    = session.winnerRoomId != null;
-    final total      = session.scoreA + session.scoreB;
-    final aRatio     = total == 0 ? 0.5 : (session.scoreA / total).clamp(0.0, 1.0);
-    final topPad     = MediaQuery.of(context).padding.top + 56.0;
-    final bottomPad  = 130.0;
+    final session   = widget.session;
+    final isEnded   = session.winnerRoomId != null;
+    final total     = session.scoreA + session.scoreB;
+    final aRatio    = total == 0 ? 0.5 : (session.scoreA / total).clamp(0.0, 1.0);
+    final topPad    = MediaQuery.of(context).padding.top + 56.0;
+    final screenH   = MediaQuery.of(context).size.height;
+
+    // Video boxes take top 52% of screen (below top bar)
+    final videoH    = (screenH - topPad) * 0.52;
+    // Gifter section below videos
+    const gifterH   = 72.0;
 
     return Container(
       color: const Color(0xFF0A0515),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // ── Two video boxes — full width, no gaps, equal height ─────────
+
+          // ── Two video boxes ───────────────────────────────────────────────
           Positioned(
-            top:    topPad,
-            bottom: bottomPad,
-            left:   0,
-            right:  0,
+            top:   topPad,
+            left:  0,
+            right: 0,
+            height: videoH,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -101,7 +101,7 @@ class _PkVideoLayerState extends State<PkVideoLayer> {
                         isOpponent: session.roomAAgoraUid == widget.opponentUid),
                   ),
                 ),
-                // Thin divider only
+                // No gap — thin divider only
                 Container(width: 2, color: Colors.black),
                 Expanded(
                   child: _VideoBox(
@@ -119,24 +119,49 @@ class _PkVideoLayerState extends State<PkVideoLayer> {
             ),
           ),
 
-          // ── Center timer + score bar ──────────────────────────────────────
+          // ── Top 3 gifters row — directly below video boxes ────────────────
           Positioned(
-            top:  topPad + 18,
+            top:   topPad + videoH,
+            left:  0,
+            right: 0,
+            height: gifterH,
+            child: Row(
+              children: [
+                // Left side gifters
+                Expanded(
+                  child: _GiftersRow(
+                    gifters: session.topGiftersA,
+                    color:   const Color(0xFFFFD700),
+                  ),
+                ),
+                Container(width: 2, color: Colors.black),
+                // Right side gifters
+                Expanded(
+                  child: _GiftersRow(
+                    gifters: session.topGiftersB,
+                    color:   const Color(0xFF3498DB),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // ── Centre timer + score bar (over the divider) ───────────────────
+          Positioned(
+            top:  topPad + 12,
             left: 0, right: 0,
             child: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 5),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                           colors: [Color(0xFFE74C3C), Color(0xFF9B59B6)]),
                       borderRadius: BorderRadius.circular(20),
                       boxShadow: [
-                        BoxShadow(
-                            color:      Colors.black.withOpacity(0.5),
+                        BoxShadow(color: Colors.black.withOpacity(0.5),
                             blurRadius: 10),
                       ],
                     ),
@@ -187,42 +212,143 @@ class _PkVideoLayerState extends State<PkVideoLayer> {
           ),
 
           // ── Winner overlay ────────────────────────────────────────────────
-          if (isEnded) _WinnerOverlay(session: session),
+          if (isEnded)
+            Positioned(
+              top: topPad, left: 0, right: 0,
+              height: videoH + gifterH,
+              child: _WinnerOverlay(session: session),
+            ),
         ],
       ),
     );
   }
 
-  /// Left side (my room host): use main channel
-  /// Right side (opponent): use opponent's channel
   Widget? _videoForUid(int agoraUid, {bool isOpponent = false}) {
     if (!widget.agora.isInitialized) return null;
-    if (agoraUid == widget.localUid) return widget.agora.localVideoView();
-
-    // Opponent stream — use second Agora engine (only if ready)
+    if (agoraUid == widget.localUid && widget.isHost) {
+      return widget.agora.localVideoView();
+    }
     if (isOpponent) {
       if (!widget.agora.pkEngineActive) {
-        // Engine not ready yet — show loading placeholder
         return Container(
           color: Colors.black,
           child: const Center(
             child: CircularProgressIndicator(
-              color: Color(0xFF9B59B6), strokeWidth: 2),
-          ),
+                color: Color(0xFF9B59B6), strokeWidth: 2)),
         );
       }
       return widget.agora.pkRemoteVideoView(agoraUid);
     }
-
-    // Own room remote stream (e.g. host seen from viewer side)
-    if (widget.channelId.isNotEmpty) {
+    if (widget.channelId.isNotEmpty && agoraUid != 0) {
       return widget.agora.remoteVideoView(agoraUid, widget.channelId);
     }
     return null;
   }
 }
 
-// ── Video box ─────────────────────────────────────────────────────────────────
+// ── Gifters Row ───────────────────────────────────────────────────────────────
+
+class _GiftersRow extends StatelessWidget {
+  final List<PkGifter> gifters;
+  final Color          color;
+
+  const _GiftersRow({required this.gifters, required this.color});
+
+  String _fmtCoins(int n) {
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}K';
+    return '$n';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xFF0D0620),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: List.generate(3, (i) {
+          if (i >= gifters.length) {
+            // Empty slot
+            return SizedBox(
+              width: 50,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 32, height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withOpacity(0.05),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Center(
+                    child: Text('${i + 1}',
+                        style: const TextStyle(
+                            color: Colors.white24, fontSize: 11)),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                const Text('—',
+                    style: TextStyle(color: Colors.white24, fontSize: 9)),
+              ]),
+            );
+          }
+
+          final g = gifters[i];
+          final medals = ['🥇', '🥈', '🥉'];
+
+          return SizedBox(
+            width: 50,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Stack(clipBehavior: Clip.none, children: [
+                Container(
+                  width: 32, height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: color.withOpacity(0.6), width: 1.5),
+                  ),
+                  child: ClipOval(
+                    child: g.avatar.isNotEmpty
+                        ? CachedNetworkImage(
+                            imageUrl:    g.avatar,
+                            fit:         BoxFit.cover,
+                            errorWidget: (_, __, ___) => _placeholder(g),
+                          )
+                        : _placeholder(g),
+                  ),
+                ),
+                Positioned(
+                  bottom: -2, right: -4,
+                  child: Text(medals[i],
+                      style: const TextStyle(fontSize: 10)),
+                ),
+              ]),
+              const SizedBox(height: 4),
+              Text(
+                '🪙${_fmtCoins(g.coins)}',
+                style: TextStyle(
+                    color:      color,
+                    fontSize:   8,
+                    fontWeight: FontWeight.bold),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ]),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _placeholder(PkGifter g) => Container(
+    color: const Color(0xFF2D1B4E),
+    child: Center(
+      child: Text(
+        g.username.isNotEmpty ? g.username[0].toUpperCase() : '?',
+        style: const TextStyle(color: Colors.white, fontSize: 12),
+      ),
+    ),
+  );
+}
+
+// ── Video Box ─────────────────────────────────────────────────────────────────
 
 class _VideoBox extends StatelessWidget {
   final String  label;
@@ -246,85 +372,62 @@ class _VideoBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(
-        color:        const Color(0xFF1A0A2E),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isWinner ? color : isLoser ? Colors.white12 : Colors.white24,
-          width: isWinner ? 2.0 : 1.0,
-        ),
-        boxShadow: isWinner
-            ? [BoxShadow(color: color.withOpacity(0.3), blurRadius: 12)]
-            : null,
-      ),
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Video or fallback avatar
-          video ?? _AvatarFallback(label: label, avatar: avatar),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A0A2E),
+        border: Border.all(
+          color: isWinner ? color : Colors.transparent,
+          width: isWinner ? 2 : 0,
+        ),
+      ),
+      child: Stack(fit: StackFit.expand, children: [
+        video ?? _AvatarFallback(label: label, avatar: avatar),
 
-          // Loser dim
-          if (isLoser) Container(color: Colors.black.withOpacity(0.5)),
+        if (isLoser) Container(color: Colors.black.withOpacity(0.4)),
 
-          // Bottom label + score
-          Positioned(
-            bottom: 0, left: 0, right: 0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 8, vertical: 8),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin:  Alignment.topCenter,
-                  end:    Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withOpacity(0.85),
-                  ],
+        // Bottom label + score
+        Positioned(
+          bottom: 0, left: 0, right: 0,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin:  Alignment.topCenter,
+                end:    Alignment.bottomCenter,
+                colors: [Colors.transparent, Colors.black.withOpacity(0.85)],
+              ),
+            ),
+            child: Row(children: [
+              Expanded(
+                child: Text(label,
+                    style: const TextStyle(color: Colors.white,
+                        fontWeight: FontWeight.bold, fontSize: 11,
+                        shadows: [Shadow(color: Colors.black, blurRadius: 3)]),
+                    overflow: TextOverflow.ellipsis),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color:        color.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(8),
+                  border:       Border.all(color: color.withOpacity(0.5)),
                 ),
+                child: Text('🪙 $score',
+                    style: TextStyle(color: color,
+                        fontWeight: FontWeight.bold, fontSize: 10)),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(label,
-                      style: const TextStyle(
-                        color:      Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize:   12,
-                        shadows: [Shadow(color: Colors.black, blurRadius: 3)],
-                      ),
-                      textAlign: TextAlign.center,
-                      overflow:  TextOverflow.ellipsis),
-                  const SizedBox(height: 3),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color:        color.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(8),
-                      border:       Border.all(color: color.withOpacity(0.5)),
-                    ),
-                    child: Text('🪙 $score',
-                        style: TextStyle(
-                            color:      color,
-                            fontWeight: FontWeight.bold,
-                            fontSize:   11)),
-                  ),
-                ],
-              ),
+            ]),
+          ),
+        ),
+
+        if (isWinner)
+          const Positioned(
+            top: 8, left: 0, right: 0,
+            child: Center(
+              child: Text('🏆', style: TextStyle(fontSize: 20)),
             ),
           ),
-
-          // Winner crown
-          if (isWinner)
-            const Positioned(
-              top: 8, left: 0, right: 0,
-              child: Center(
-                child: Text('🏆', style: TextStyle(fontSize: 22)),
-              ),
-            ),
-        ],
-      ),
+      ]),
     );
   }
 }
@@ -336,21 +439,19 @@ class _AvatarFallback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        color: const Color(0xFF1A0A2E),
-        child: Center(
-          child: CircleAvatar(
-            radius:          32,
-            backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
-            backgroundColor: const Color(0xFF2D1B4E),
-            child: avatar.isEmpty
-                ? Text(
-                    label.isNotEmpty ? label[0].toUpperCase() : '?',
-                    style: const TextStyle(color: Colors.white, fontSize: 22),
-                  )
-                : null,
-          ),
-        ),
-      );
+    color: const Color(0xFF1A0A2E),
+    child: Center(
+      child: CircleAvatar(
+        radius:          28,
+        backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
+        backgroundColor: const Color(0xFF2D1B4E),
+        child: avatar.isEmpty
+            ? Text(label.isNotEmpty ? label[0].toUpperCase() : '?',
+                style: const TextStyle(color: Colors.white, fontSize: 20))
+            : null,
+      ),
+    ),
+  );
 }
 
 // ── Winner overlay ────────────────────────────────────────────────────────────
@@ -362,95 +463,55 @@ class _WinnerOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isRoomAWinner = session.winnerRoomId == session.roomAId;
-    final winnerName =
-        isRoomAWinner ? session.roomAName : session.roomBName;
+    final winnerName    = isRoomAWinner ? session.roomAName : session.roomBName;
 
     return Container(
-      color: Colors.black.withOpacity(0.75),
+      color: Colors.black.withOpacity(0.8),
       child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('🏆', style: TextStyle(fontSize: 64)),
-            const SizedBox(height: 10),
-            const Text('WINNER',
-                style: TextStyle(
-                  color:         Color(0xFFFFD700),
-                  fontSize:      30,
-                  fontWeight:    FontWeight.w400,
-                  letterSpacing: 4,
-                )),
-            const SizedBox(height: 8),
-            Text(winnerName,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold)),
-            const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                _ScorePill(
-                    name: session.roomAName,
-                    score: session.scoreA,
-                    color: const Color(0xFFFFD700),
-                    isWinner: isRoomAWinner),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child:   Text('VS',
-                      style: TextStyle(color: Colors.white38, fontSize: 14)),
-                ),
-                _ScorePill(
-                    name: session.roomBName,
-                    score: session.scoreB,
-                    color: const Color(0xFF3498DB),
-                    isWinner: !isRoomAWinner),
-              ],
-            ),
-          ],
-        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('🏆', style: TextStyle(fontSize: 56)),
+          const SizedBox(height: 8),
+          const Text('WINNER', style: TextStyle(
+            color: Color(0xFFFFD700), fontSize: 28,
+            fontWeight: FontWeight.w400, letterSpacing: 4)),
+          const SizedBox(height: 6),
+          Text(winnerName, style: const TextStyle(
+              color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            _ScorePill(name: session.roomAName, score: session.scoreA,
+                color: const Color(0xFFFFD700), isWinner: isRoomAWinner),
+            const Padding(padding: EdgeInsets.symmetric(horizontal: 14),
+                child: Text('VS', style: TextStyle(color: Colors.white38, fontSize: 13))),
+            _ScorePill(name: session.roomBName, score: session.scoreB,
+                color: const Color(0xFF3498DB), isWinner: !isRoomAWinner),
+          ]),
+        ]),
       ),
     );
   }
 }
 
 class _ScorePill extends StatelessWidget {
-  final String name;
-  final int    score;
-  final Color  color;
-  final bool   isWinner;
-  const _ScorePill({
-    required this.name,
-    required this.score,
-    required this.color,
-    required this.isWinner,
-  });
+  final String name; final int score; final Color color; final bool isWinner;
+  const _ScorePill({required this.name, required this.score,
+      required this.color, required this.isWinner});
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          color:        color.withOpacity(0.15),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-              color: isWinner ? color : Colors.white24,
-              width: isWinner ? 2.0 : 1.0),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(name,
-                style: TextStyle(
-                    color:      isWinner ? color : Colors.white54,
-                    fontWeight: FontWeight.bold,
-                    fontSize:   12)),
-            const SizedBox(height: 2),
-            Text('🪙 $score',
-                style: TextStyle(
-                    color:      isWinner ? color : Colors.white38,
-                    fontSize:   14,
-                    fontWeight: FontWeight.bold)),
-          ],
-        ),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    decoration: BoxDecoration(
+      color:        color.withOpacity(0.15),
+      borderRadius: BorderRadius.circular(10),
+      border:       Border.all(color: isWinner ? color : Colors.white24,
+          width: isWinner ? 2 : 1),
+    ),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(name, style: TextStyle(color: isWinner ? color : Colors.white54,
+          fontWeight: FontWeight.bold, fontSize: 11)),
+      const SizedBox(height: 2),
+      Text('🪙 $score', style: TextStyle(color: isWinner ? color : Colors.white38,
+          fontSize: 13, fontWeight: FontWeight.bold)),
+    ]),
+  );
 }

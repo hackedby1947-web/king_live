@@ -44,7 +44,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   Timer? _viewerCountTimer;
   bool   _roomJoinSent  = false;
   bool   _joinCancelled = false; // set true when LeaveRoomEvent fires mid-join
-  bool   _isHostInBackground = false; // true while host has minimised the app
+  bool   _isHostInBackground = false;
+  void Function(Map<String, dynamic>)? onGlobalNotify; // true while host has minimised the app
   String? _previousRoomId;
   CancelToken _cancelToken = CancelToken(); // cancelled on leave to free connection pool      // room we were in before this join (for deferred WS leave)
 
@@ -794,15 +795,23 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
 
       case 'pk.scores':
         if (state.pkSession != null) {
-          final sc = ev.data['scores'] as Map<String, dynamic>?;
-          if (sc != null) {
-            emit(state.copyWith(
-              pkSession: state.pkSession!.copyWith(
-                scoreA: sc[state.pkSession!.roomAId] as int? ?? state.pkSession!.scoreA,
-                scoreB: sc[state.pkSession!.roomBId] as int? ?? state.pkSession!.scoreB,
-              ),
-            ));
-          }
+          final sc         = ev.data['scores']      as Map<String, dynamic>? ?? {};
+          final tg         = ev.data['top_gifters'] as Map<String, dynamic>? ?? {};
+          final pk         = state.pkSession!;
+          final giftersA   = (tg[pk.roomAId] as List? ?? [])
+              .whereType<Map<String, dynamic>>()
+              .map(PkGifter.fromJson).toList();
+          final giftersB   = (tg[pk.roomBId] as List? ?? [])
+              .whereType<Map<String, dynamic>>()
+              .map(PkGifter.fromJson).toList();
+          emit(state.copyWith(
+            pkSession: pk.copyWith(
+              scoreA:      (sc[pk.roomAId] as num?)?.toInt() ?? pk.scoreA,
+              scoreB:      (sc[pk.roomBId] as num?)?.toInt() ?? pk.scoreB,
+              topGiftersA: giftersA.isNotEmpty ? giftersA : null,
+              topGiftersB: giftersB.isNotEmpty ? giftersB : null,
+            ),
+          ));
         }
 
       case 'pk.ended':
@@ -864,6 +873,15 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           participants.add(newParticipant);
         }
         emit(state.copyWith(callParticipants: participants));
+
+      case 'call.ws_dropped':
+        // Participant WS dropped but may still be on Agora — keep tile, mark visually
+        final droppedId = ev.data['user_id']?.toString() ?? '';
+        final droppedList = state.callParticipants.map((p) {
+          if (p.userId == droppedId) return p.copyWith(wsDropped: true);
+          return p;
+        }).toList();
+        emit(state.copyWith(callParticipants: droppedList));
 
       case 'call.left':
       case 'call.kicked':
@@ -980,6 +998,10 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       case 'room.bg_change':
         emit(state.copyWith(currentBgUrl: ev.data['bg_url'] as String?));
 
+      case 'global.notify':
+        // Fire to UI layer via callback — let screen handle overlay
+        onGlobalNotify?.call(ev.data);
+
       case 'room.admin_off':
         // Admin force-stopped the stream — show special message to everyone
         emit(state.copyWith(
@@ -1054,7 +1076,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
                     userId:      p['user_id']?.toString() ?? '',
                     username:    p['username']  as String? ?? '',
                     avatarUrl:   p['avatar']    as String?,
-                    isCameraOff: p['camera_off'] as bool? ?? true,
+                    isCameraOff: p['camera_off']      as bool? ?? true,
+                    wsDropped:   p['ws_disconnected'] as bool? ?? false,
                   ))
               .toList();
 

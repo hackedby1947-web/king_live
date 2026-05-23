@@ -131,24 +131,62 @@ class DmMessage {
   bool get isGift  => type == 'gift';
   bool get isVoice => type == 'voice';
 
-  factory DmMessage.fromJson(Map<String, dynamic> j) => DmMessage(
-    id:             j['id']              as int,
-    conversationId: j['conversation_id'] as int,
-    senderId:       j['sender_id']       as int,
-    type:           j['type']            as String? ?? 'text',
-    body:           j['body']            as String?,
-    gift:           j['gift'] != null
-        ? DmGift.fromJson(j['gift'] as Map<String, dynamic>)
-        : null,
-    giftQuantity:   j['gift_quantity']   as int? ?? 1,
-    diamondValue:   j['diamond_value']   as int? ?? 0,
-    isRead:         j['is_read']         as bool? ?? false,
-    createdAt: DateTime.tryParse(j['created_at'] as String? ?? '') ?? DateTime.now(),
-    voiceDuration:  j['voice_duration']  as int?,
-    imageUrls: [
-      if (j['body'] != null && (j['type'] as String?) == 'image')
-        j['body'] as String,
-      ...((j['extra_urls'] as List?)?.map((u) => u as String) ?? []),
-    ],
-  );
+  factory DmMessage.fromJson(Map<String, dynamic> j) {
+    final type    = j['type'] as String? ?? 'text';
+    final rawBody = j['body']?.toString();
+
+    // Voice messages store body as JSON: {"url":"...","duration":30}
+    String? body          = rawBody;
+    int?    voiceDuration = j['voice_duration'] as int?;
+
+    if (type == 'voice' && rawBody != null && rawBody.startsWith('{')) {
+      try {
+        final parsed  = Map<String, dynamic>.from(
+            (rawBody.isNotEmpty ? Uri.splitQueryString(rawBody) : {}));
+        // Use dart:convert for proper JSON parsing
+        final decoded = (rawBody.startsWith('{'))
+            ? _decodeVoiceBody(rawBody)
+            : <String, dynamic>{};
+        body          = decoded['url'] as String? ?? rawBody;
+        voiceDuration = decoded['duration'] as int? ?? voiceDuration;
+      } catch (_) {
+        // Keep rawBody as-is if parsing fails
+      }
+    }
+
+    return DmMessage(
+      id:             (j['id'] as num?)?.toInt()              ?? 0,
+      conversationId: (j['conversation_id'] as num?)?.toInt() ?? 0,
+      senderId:       (j['sender_id'] as num?)?.toInt()       ?? 0,
+      type:           type,
+      body:           body,
+      gift:           j['gift'] != null
+          ? DmGift.fromJson(j['gift'] as Map<String, dynamic>)
+          : null,
+      giftQuantity:   (j['gift_quantity'] as num?)?.toInt()  ?? 1,
+      diamondValue:   (j['diamond_value'] as num?)?.toInt()  ?? 0,
+      isRead:         j['is_read']  as bool? ?? false,
+      createdAt:      DateTime.tryParse(j['created_at']?.toString() ?? '')
+                      ?? DateTime.now(),
+      voiceDuration:  voiceDuration,
+      imageUrls: [
+        if (body != null && type == 'image') body,
+        ...((j['extra_urls'] as List?)?.map((u) => u.toString()) ?? []),
+      ],
+    );
+  }
+
+  static Map<String, dynamic> _decodeVoiceBody(String json) {
+    try {
+      // Simple JSON decode without dart:convert import issues
+      final urlMatch      = RegExp(r'"url"\s*:\s*"([^"]+)"').firstMatch(json);
+      final durationMatch = RegExp(r'"duration"\s*:\s*(\d+)').firstMatch(json);
+      return {
+        'url':      urlMatch?.group(1),
+        'duration': int.tryParse(durationMatch?.group(1) ?? ''),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
 }

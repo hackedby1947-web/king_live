@@ -18,7 +18,7 @@ class CallParticipant {
   final String? avatarUrl;
   final bool    isMuted;
   final bool    isCameraOff;
-  
+  final bool    wsDropped;     // WS disconnected but may still be on Agora
 
   const CallParticipant({
     required this.uid,
@@ -27,9 +27,10 @@ class CallParticipant {
     this.avatarUrl,
     this.isMuted      = false,
     this.isCameraOff  = false,
+    this.wsDropped    = false,
   });
 
-  CallParticipant copyWith({bool? isMuted, bool? isCameraOff}) =>
+  CallParticipant copyWith({bool? isMuted, bool? isCameraOff, bool? wsDropped}) =>
       CallParticipant(
         uid:         uid,
         userId:      userId,
@@ -37,6 +38,7 @@ class CallParticipant {
         avatarUrl:   avatarUrl,
         isMuted:     isMuted     ?? this.isMuted,
         isCameraOff: isCameraOff ?? this.isCameraOff,
+        wsDropped:   wsDropped   ?? this.wsDropped,
       );
 }
 
