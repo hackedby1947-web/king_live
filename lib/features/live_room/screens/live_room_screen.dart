@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dexo_live/core/api/api_client.dart';
 import 'package:share_plus/share_plus.dart';
 import 'dart:ui' as ui;
 import '../../party_video/party_video_picker.dart';
@@ -103,6 +104,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
     context.read<LiveRoomBloc>().onGlobalNotify = null;
     LiveForegroundService.stop();
     context.read<LiveRoomBloc>().add(LeaveRoomEvent(widget.roomId));
+    // Release idle HTTP connections so next screen gets fresh pool
+    getIt<ApiClient>().closeIdleConnections();
     super.dispose();
   }
 
@@ -459,7 +462,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           },
           child: Scaffold(
             backgroundColor: Colors.black,
-            body: state.isLoading
+            // Keep beautiful avatar loading screen until Agora is fully joined
+            // This prevents showing half-loaded UI during scroll/connect
+            body: (state.isLoading || (!state.isHost && !state.agoraJoined))
                 ? _ConnectingScreen(
                     avatarUrl: widget.hostThumbnailUrl
                         ?? state.host?['avatar_url'] as String?,

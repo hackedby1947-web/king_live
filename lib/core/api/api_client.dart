@@ -1,6 +1,7 @@
+import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import '../constants/api_constants.dart';
 
 class ApiClient {
@@ -11,15 +12,37 @@ class ApiClient {
       : _storage = storage,
         _dio = Dio(
           BaseOptions(
-            baseUrl:        ApiConstants.baseUrl,
-            connectTimeout: const Duration(seconds: 10),  // reduced from 15
-            receiveTimeout: const Duration(seconds: 15),  // reduced from 30
+            baseUrl:         ApiConstants.baseUrl,
+            connectTimeout:  const Duration(seconds: 6),
+            receiveTimeout:  const Duration(seconds: 12),
+            sendTimeout:     const Duration(seconds: 10),
             headers: {
               'Accept':       'application/json',
               'Content-Type': 'application/json',
+              'Connection':   'keep-alive',
             },
+            // Persist connections across requests
+            persistentConnection: true,
           ),
         ) {
+    // ── HTTP adapter with connection pooling ──────────────────────────────
+    // Forces HTTP/1.1 keep-alive with a proper connection pool
+    // This prevents the "stuck after screen switch" issue
+    _dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () {
+        final client = HttpClient();
+        // Keep connections alive for 60 seconds
+        client.idleTimeout              = const Duration(seconds: 60);
+        // Max connections per host — prevents starvation
+        client.maxConnectionsPerHost    = 6;
+        // Don't wait forever for connection
+        client.connectionTimeout        = const Duration(seconds: 6);
+        // Allow HTTP/1.1 keep-alive
+        client.autoUncompress           = true;
+        return client;
+      },
+    );
+
     _dio.interceptors.addAll([
       InterceptorsWrapper(
         onRequest: (options, handler) async {
@@ -30,7 +53,6 @@ class ApiClient {
           handler.next(options);
         },
         onError: (error, handler) {
-          // Ignore cancellation errors — these are intentional (swipe away)
           if (error.type == DioExceptionType.cancel) {
             handler.reject(error);
             return;
@@ -53,11 +75,11 @@ class ApiClient {
           );
         },
       ),
-      PrettyDioLogger(
-        requestBody:  true,
-        responseBody: false,
-        error:        true,
-      ),
+
+      // ── Request deduplication interceptor ────────────────────────────────
+      // Cancels duplicate in-flight GET requests to the same URL
+      // Prevents stacking when user swipes quickly between screens
+      _DedupeInterceptor(),
     ]);
   }
 
@@ -91,4 +113,59 @@ class ApiClient {
 
   Future<void> delete(String path, {CancelToken? cancelToken}) =>
       _dio.delete(path, cancelToken: cancelToken);
+
+  /// Force-close all idle connections.
+  /// Call this when leaving a live room or navigating away from
+  /// a screen that made many requests — clears stale connections.
+  void closeIdleConnections() {
+    try {
+      (_dio.httpClientAdapter as IOHttpClientAdapter)
+          .close(force: false); // false = finish in-flight, close idle
+    } catch (_) {}
+  }
+}
+
+// ── Deduplication interceptor ─────────────────────────────────────────────────
+// If the same GET URL is requested while one is already in-flight,
+// cancel the previous one. Prevents connection queue buildup on fast navigation.
+
+class _DedupeInterceptor extends Interceptor {
+  final _inFlight = <String, CancelToken>{};
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    if (options.method != 'GET') {
+      handler.next(options);
+      return;
+    }
+
+    final key = '${options.method}:${options.path}:${options.queryParameters}';
+
+    // Cancel previous identical request if still in-flight
+    _inFlight[key]?.cancel('Superseded by newer request');
+    
+    final token = options.cancelToken ?? CancelToken();
+    options.cancelToken = token;
+    _inFlight[key] = token;
+
+    handler.next(options);
+  }
+
+  @override
+  void onResponse(Response response, ResponseInterceptorHandler handler) {
+    final key = '${response.requestOptions.method}:'
+        '${response.requestOptions.path}:'
+        '${response.requestOptions.queryParameters}';
+    _inFlight.remove(key);
+    handler.next(response);
+  }
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) {
+    final key = '${err.requestOptions.method}:'
+        '${err.requestOptions.path}:'
+        '${err.requestOptions.queryParameters}';
+    _inFlight.remove(key);
+    handler.next(err);
+  }
 }

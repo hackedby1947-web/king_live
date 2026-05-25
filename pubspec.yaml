@@ -18,7 +18,8 @@ dependencies:
   # Networking
   dio: ^5.4.0
   retrofit: ^4.1.0
-  pretty_dio_logger: ^1.3.1
+  #pretty_dio_logger: ^1.3.1
+  #bloc_concurrency: ^0.2.1
 
   # Audio
   flutter_sound: ^9.2.13

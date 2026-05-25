@@ -163,7 +163,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       });
     }
 
-    _viewerCountTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+    _viewerCountTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
       try {
         final count = await _roomApi.getViewerCount(e.roomId);
         if (!isClosed) emit(state.copyWith(viewerCount: count));
