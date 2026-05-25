@@ -68,6 +68,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     WidgetsBinding.instance.addObserver(this);
 
+    // Wire global notify callback ONCE here — not in builder
+    context.read<LiveRoomBloc>().onGlobalNotify = (data) {
+      GlobalNotifyQueue.instance.enqueue(GlobalNotifyData.fromJson(data));
+    };
+
     // Join room — BLoC owns the AgoraService instance
     context.read<LiveRoomBloc>().add(JoinRoomEvent(
           widget.roomId,
@@ -76,14 +81,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
           channelId:  widget.preloadChannelId,
         ));
 
-    // Attach global notify queue to this overlay context
+    // Attach global notify queue once — not on every rebuild
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         GlobalNotifyQueue.instance.attach(context);
-        context.read<LiveRoomBloc>().onGlobalNotify = (data) {
-          GlobalNotifyQueue.instance.enqueue(
-              GlobalNotifyData.fromJson(data));
-        };
       }
     });
 

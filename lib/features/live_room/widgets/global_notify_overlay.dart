@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 // ── Data model ────────────────────────────────────────────────────────────────
 
 class GlobalNotifyData {
-  final String  type;          // 'gift' | 'game_win'
+  final String  type;
   final String  senderName;
   final String  senderAvatar;
   final String? hostName;
@@ -30,15 +30,17 @@ class GlobalNotifyData {
 
   factory GlobalNotifyData.fromJson(Map<String, dynamic> j) =>
       GlobalNotifyData(
-        type:          j['notify_type']   as String? ?? 'gift',
-        senderName:    j['sender_name']   as String? ?? '',
-        senderAvatar:  j['sender_avatar'] as String? ?? '',
-        hostName:      j['host_name']     as String?,
-        hostAvatar:    j['host_avatar']   as String?,
-        giftName:      j['gift_name']     as String?,
+        type:          j['notify_type']    as String? ?? 'gift',
+        senderName:    j['sender_name']    as String? ?? '',
+        senderAvatar:  j['sender_avatar']  as String? ?? '',
+        hostName:      j['host_name']      as String?,
+        hostAvatar:    j['host_avatar']    as String?,
+        giftName:      j['gift_name']      as String?,
         giftThumbnail: j['gift_thumbnail'] as String?,
-        gameName:      j['game_name']     as String?,
-        amount:        j['amount']        as int?    ?? (j['coins'] as int? ?? 0),
+        gameName:      j['game_name']      as String?,
+        amount:        (j['amount'] as num?)?.toInt()
+                       ?? (j['coins'] as num?)?.toInt()
+                       ?? 0,
       );
 }
 
@@ -48,14 +50,20 @@ class GlobalNotifyQueue {
   GlobalNotifyQueue._();
   static final instance = GlobalNotifyQueue._();
 
-  final _queue      = Queue<GlobalNotifyData>();
-  bool  _isShowing  = false;
+  final _queue     = Queue<GlobalNotifyData>();
+  bool  _isShowing = false;
 
   OverlayEntry? _entry;
   BuildContext? _context;
 
   void attach(BuildContext ctx) => _context = ctx;
-  void detach()                 => _context = null;
+  void detach() {
+    _context = null;
+    _entry?.remove();
+    _entry      = null;
+    _isShowing  = false;
+    _queue.clear();
+  }
 
   void enqueue(GlobalNotifyData data) {
     _queue.add(data);
@@ -74,9 +82,9 @@ class GlobalNotifyQueue {
     if (ctx == null) { _isShowing = false; return; }
 
     _entry = OverlayEntry(
-      builder: (context) => _GlobalBanner(
-        data:      data,
-        onDone:    _onDone,
+      builder: (_) => _GlobalBanner(
+        data:   data,
+        onDone: _onDone,
       ),
     );
 
@@ -85,10 +93,10 @@ class GlobalNotifyQueue {
 
   void _onDone() {
     _entry?.remove();
-    _entry      = null;
-    _isShowing  = false;
-    // Small gap between notifications
-    Future.delayed(const Duration(milliseconds: 300), _tryShow);
+    _entry     = null;
+    _isShowing = false;
+    // Gap between notifications
+    Future.delayed(const Duration(milliseconds: 400), _tryShow);
   }
 }
 
@@ -105,43 +113,71 @@ class _GlobalBanner extends StatefulWidget {
 }
 
 class _GlobalBannerState extends State<_GlobalBanner>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  late Animation<Offset>   _slide;
+    with TickerProviderStateMixin {
+
+  // Separate controllers for slide-in and slide-out
+  late AnimationController _inCtrl;
+  late AnimationController _outCtrl;
+  late Animation<Offset>   _inSlide;
+  late Animation<Offset>   _outSlide;
+
+  bool _slidingOut = false;
+  bool _done       = false;
 
   @override
   void initState() {
     super.initState();
 
-    _ctrl = AnimationController(
+    // Slide IN: right → centre (600ms, ease out)
+    _inCtrl = AnimationController(
       vsync:    this,
-      duration: const Duration(milliseconds: 450),
+      duration: const Duration(milliseconds: 600),
     );
-
-    _slide = Tween<Offset>(
-      begin: const Offset(1.5, 0),  // start off-screen right
+    _inSlide = Tween<Offset>(
+      begin: const Offset(1.5, 0),
       end:   Offset.zero,
-    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic));
+    ).animate(CurvedAnimation(parent: _inCtrl, curve: Curves.easeOutCubic));
 
-    _ctrl.forward().then((_) async {
-      // Pause 1 second at centre
-      await Future.delayed(const Duration(milliseconds: 1000));
-      if (!mounted) return;
+    // Slide OUT: centre → left (700ms, ease in)
+    _outCtrl = AnimationController(
+      vsync:    this,
+      duration: const Duration(milliseconds: 700),
+    );
+    _outSlide = Tween<Offset>(
+      begin: Offset.zero,
+      end:   const Offset(-1.5, 0),
+    ).animate(CurvedAnimation(parent: _outCtrl, curve: Curves.easeInCubic));
 
-      // Slide out to the left
-      _slide = Tween<Offset>(
-        begin: Offset.zero,
-        end:   const Offset(-1.5, 0),
-      ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInCubic));
+    _startSequence();
+  }
 
-      _ctrl.reset();
-      await _ctrl.forward();
-      if (mounted) widget.onDone();
-    });
+  Future<void> _startSequence() async {
+    // 1. Slide in from right
+    await _inCtrl.forward();
+    if (!mounted) return;
+
+    // 2. Pause 1.5 seconds at centre
+    await Future.delayed(const Duration(milliseconds: 1500));
+    if (!mounted) return;
+
+    // 3. Slide out to left
+    setState(() => _slidingOut = true);
+    await _outCtrl.forward();
+    if (!mounted) return;
+
+    // 4. Done
+    if (!_done) {
+      _done = true;
+      widget.onDone();
+    }
   }
 
   @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
+  void dispose() {
+    _inCtrl.dispose();
+    _outCtrl.dispose();
+    super.dispose();
+  }
 
   bool get _isGift => widget.data.type == 'gift';
 
@@ -157,15 +193,17 @@ class _GlobalBannerState extends State<_GlobalBanner>
     final topPad  = MediaQuery.of(context).padding.top;
     final w       = screenW * 0.70;
 
+    // Use slide-out animation once sliding out, otherwise slide-in
+    final animation = _slidingOut ? _outSlide : _inSlide;
+
     return Positioned(
-      top:  topPad + 10,
-      // Centre the 70% width banner
-      left: (screenW - w) / 2,
+      top:   topPad + 10,
+      left:  (screenW - w) / 2,
       width: w,
       child: SlideTransition(
-        position: _slide,
+        position: animation,
         child: Material(
-          color:        Colors.transparent,
+          color: Colors.transparent,
           child: Container(
             height: 64,
             decoration: BoxDecoration(
@@ -177,14 +215,13 @@ class _GlobalBannerState extends State<_GlobalBanner>
                   offset:     const Offset(0, 4),
                 ),
               ],
-              // Background image + gradient overlay
               image: DecorationImage(
                 image: AssetImage(
                   _isGift
                       ? 'assets/images/notify_bg_gift.png'
                       : 'assets/images/notify_bg_game.png',
                 ),
-                fit:           BoxFit.cover,
+                fit:     BoxFit.cover,
                 onError: (_, __) {},
               ),
             ),
@@ -217,13 +254,10 @@ class _GlobalBannerState extends State<_GlobalBanner>
   Widget _buildGiftContent() {
     final d = widget.data;
     return Row(children: [
-      // Sender avatar
       _Avatar(url: d.senderAvatar),
       const SizedBox(width: 6),
-
-      // Text
       Expanded(child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisAlignment:  MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
@@ -231,7 +265,8 @@ class _GlobalBannerState extends State<_GlobalBanner>
                 style: const TextStyle(color: Colors.white,
                     fontSize: 11, fontWeight: FontWeight.bold),
                 maxLines: 1, overflow: TextOverflow.ellipsis)),
-            const Text(' → ', style: TextStyle(color: Colors.white70, fontSize: 10)),
+            const Text(' → ',
+                style: TextStyle(color: Colors.white70, fontSize: 10)),
             Flexible(child: Text(d.hostName ?? '',
                 style: const TextStyle(color: Colors.white,
                     fontSize: 11, fontWeight: FontWeight.bold),
@@ -242,21 +277,15 @@ class _GlobalBannerState extends State<_GlobalBanner>
               maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
       )),
-
       const SizedBox(width: 6),
-
-      // Gift thumbnail
       if (d.giftThumbnail != null && d.giftThumbnail!.isNotEmpty)
         CachedNetworkImage(
           imageUrl:    d.giftThumbnail!,
-          width:       36, height: 36,
+          width: 36,   height: 36,
           fit:         BoxFit.contain,
           errorWidget: (_, __, ___) => const SizedBox.shrink(),
         ),
-
       const SizedBox(width: 4),
-
-      // Host avatar
       _Avatar(url: d.hostAvatar ?? ''),
     ]);
   }
@@ -264,13 +293,10 @@ class _GlobalBannerState extends State<_GlobalBanner>
   Widget _buildGameContent() {
     final d = widget.data;
     return Row(children: [
-      // Winner avatar
       _Avatar(url: d.senderAvatar),
       const SizedBox(width: 8),
-
-      // Text
       Expanded(child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisAlignment:  MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(d.senderName,
@@ -282,8 +308,6 @@ class _GlobalBannerState extends State<_GlobalBanner>
               maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
       )),
-
-      // Big coin display
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
@@ -309,16 +333,18 @@ class _Avatar extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: 38, height: 38,
     decoration: BoxDecoration(
-      shape: BoxShape.circle,
+      shape:  BoxShape.circle,
       border: Border.all(color: Colors.white, width: 1.5),
     ),
-    child: ClipOval(child: url.isNotEmpty
-        ? CachedNetworkImage(
-            imageUrl:    url,
-            fit:         BoxFit.cover,
-            errorWidget: (_, __, ___) => _placeholder(),
-          )
-        : _placeholder()),
+    child: ClipOval(
+      child: url.isNotEmpty
+          ? CachedNetworkImage(
+              imageUrl:    url,
+              fit:         BoxFit.cover,
+              errorWidget: (_, __, ___) => _placeholder(),
+            )
+          : _placeholder(),
+    ),
   );
 
   Widget _placeholder() => Container(
