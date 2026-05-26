@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/services/agora_service.dart';
+import '../../../core/widgets/framed_avatar.dart';
 import '../bloc/live_room_bloc.dart';
 
 /// Shows thumbnail-sized video boxes for co-broadcasters in the call.
@@ -43,6 +44,8 @@ class CallParticipantsOverlay extends StatelessWidget {
   }
 }
 
+// ── Participant tile ──────────────────────────────────────────────────────────
+
 class _ParticipantTile extends StatelessWidget {
   final CallParticipant participant;
   final AgoraService    agora;
@@ -80,15 +83,18 @@ class _ParticipantTile extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Remote video
+
+              // ── Remote video or avatar fallback ────────────────────────────
               if (!participant.isCameraOff && agora.isInitialized)
                 agora.remoteVideoView(participant.uid, channelId)
               else
                 _AvatarFallback(
-                    username: participant.username,
-                    avatarUrl: participant.avatarUrl),
+                  username:  participant.username,
+                  avatarUrl: participant.avatarUrl,
+                  frameUrl:  participant.frameUrl,
+                ),
 
-              // Camera off — blur last frame + show avatar
+              // ── Camera-off overlay — blur + avatar ─────────────────────────
               if (participant.isCameraOff)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(9),
@@ -97,30 +103,16 @@ class _ParticipantTile extends StatelessWidget {
                     children: [
                       BackdropFilter(
                         filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                        child: Container(
-                            color: Colors.black.withOpacity(0.6)),
+                        child: Container(color: Colors.black.withOpacity(0.6)),
                       ),
                       Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            CircleAvatar(
-                              radius: 22,
-                              backgroundImage: participant.avatarUrl != null
-                                  ? CachedNetworkImageProvider(
-                                      participant.avatarUrl!)
-                                  : null,
-                              backgroundColor: const Color(0xFF6C3483),
-                              child: participant.avatarUrl == null
-                                  ? Text(
-                                      participant.username.isNotEmpty
-                                          ? participant.username[0]
-                                              .toUpperCase()
-                                          : '?',
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 16))
-                                  : null,
+                            FramedAvatar(
+                              avatarUrl: participant.avatarUrl,
+                              frameUrl:  participant.frameUrl,
+                              size:      44,
                             ),
                             const SizedBox(height: 4),
                             const Icon(Icons.videocam_off,
@@ -132,7 +124,7 @@ class _ParticipantTile extends StatelessWidget {
                   ),
                 ),
 
-              // Bottom info bar
+              // ── Bottom name bar ────────────────────────────────────────────
               Positioned(
                 bottom: 0,
                 left:   0,
@@ -156,8 +148,8 @@ class _ParticipantTile extends StatelessWidget {
                         child: Text(
                           participant.username,
                           style: const TextStyle(
-                            color:    Colors.white,
-                            fontSize: 9,
+                            color:      Colors.white,
+                            fontSize:   9,
                             fontWeight: FontWeight.bold,
                           ),
                           overflow: TextOverflow.ellipsis,
@@ -171,7 +163,7 @@ class _ParticipantTile extends StatelessWidget {
                 ),
               ),
 
-              // Host kick hint
+              // ── Host kick button ───────────────────────────────────────────
               if (isHost)
                 Positioned(
                   top:   4,
@@ -181,9 +173,9 @@ class _ParticipantTile extends StatelessWidget {
                         .add(KickFromCallEvent(participant.userId)),
                     child: Container(
                       padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        color:  Colors.black54,
-                        shape:  BoxShape.circle,
+                      decoration: const BoxDecoration(
+                        color: Colors.black54,
+                        shape: BoxShape.circle,
                       ),
                       child: const Icon(Icons.close,
                           color: Colors.white70, size: 12),
@@ -208,8 +200,10 @@ class _ParticipantTile extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.phone_disabled,
                   color: Color(0xFFE74C3C)),
-              title: Text('Remove ${participant.username} from call',
-                  style: const TextStyle(color: Colors.white)),
+              title: Text(
+                'Remove ${participant.username} from call',
+                style: const TextStyle(color: Colors.white),
+              ),
               onTap: () {
                 Navigator.pop(context);
                 context.read<LiveRoomBloc>()
@@ -223,31 +217,30 @@ class _ParticipantTile extends StatelessWidget {
   }
 }
 
+// ── Avatar fallback ───────────────────────────────────────────────────────────
+
 class _AvatarFallback extends StatelessWidget {
   final String  username;
   final String? avatarUrl;
-  const _AvatarFallback({required this.username, this.avatarUrl});
+  final String? frameUrl;
+
+  const _AvatarFallback({
+    required this.username,
+    this.avatarUrl,
+    this.frameUrl,
+  });
 
   @override
-  Widget build(BuildContext context) => Container(
-        color: const Color(0xFF2D1B4E),
-        child: Center(
-          child: CircleAvatar(
-            radius: 24,
-            backgroundImage: avatarUrl != null
-                ? CachedNetworkImageProvider(avatarUrl!)
-                : null,
-            backgroundColor: const Color(0xFF6C3483),
-            child: avatarUrl == null
-                ? Text(
-                    username.isNotEmpty
-                        ? username[0].toUpperCase()
-                        : '?',
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: 18),
-                  )
-                : null,
-          ),
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xFF2D1B4E),
+      child: Center(
+        child: FramedAvatar(
+          avatarUrl: avatarUrl,
+          frameUrl:  frameUrl,
+          size:      44,
         ),
-      );
+      ),
+    );
+  }
 }

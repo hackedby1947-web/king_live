@@ -5,6 +5,7 @@ import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../../core/widgets/framed_avatar.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:flutter_sound/flutter_sound.dart';
@@ -328,15 +329,10 @@ class _ChatScreenState extends State<ChatScreen> {
         iconTheme: const IconThemeData(color: Colors.white),
         titleSpacing: 0,
         title: Row(children: [
-          CircleAvatar(
-            radius: 18, backgroundColor: const Color(0xFF2D1B4E),
-            backgroundImage: widget.otherUser.avatarUrl != null
-                ? NetworkImage(widget.otherUser.avatarUrl!) : null,
-            child: widget.otherUser.avatarUrl == null
-                ? Text(widget.otherUser.username.isNotEmpty
-                    ? widget.otherUser.username[0].toUpperCase() : '?',
-                    style: const TextStyle(color: Colors.white, fontSize: 14))
-                : null,
+          FramedAvatar(
+            avatarUrl: widget.otherUser.avatarUrl,
+            frameUrl:  widget.otherUser.frameUrl,
+            size:      36,
           ),
           const SizedBox(width: 10),
           Text(widget.otherUser.username,

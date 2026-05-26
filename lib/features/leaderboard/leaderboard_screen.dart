@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../../core/widgets/framed_avatar.dart';
 
 import '../../core/api/leaderboard_api.dart';
 import '../../core/di/injection.dart';
@@ -296,6 +297,7 @@ class _PodiumCard extends StatelessWidget {
     final avatar   = isAgency
         ? item['logo_url'] as String?
         : item['avatar_url'] as String?;
+    final frameUrl = isAgency ? null : item['frame_url'] as String?;
     final score    = item['score'] as int? ??
                      item['total_diamonds'] as int? ?? 0;
     final avatarR  = rank == 1 ? 36.0 : 28.0;
@@ -307,31 +309,11 @@ class _PodiumCard extends StatelessWidget {
         if (rank == 1)
           const Text('👑', style: TextStyle(fontSize: 22)),
 
-        // Avatar
-        Container(
-          decoration: BoxDecoration(
-            shape:  BoxShape.circle,
-            border: Border.all(color: color, width: rank == 1 ? 3 : 2),
-            boxShadow: [
-              BoxShadow(color: color.withOpacity(0.4), blurRadius: 12),
-            ],
-          ),
-          child: CircleAvatar(
-            radius:          avatarR,
-            backgroundColor: const Color(0xFF2D1B4E),
-            backgroundImage: avatar != null && avatar.isNotEmpty
-                ? CachedNetworkImageProvider(avatar)
-                : null,
-            child: avatar == null || avatar.isEmpty
-                ? Text(
-                    name.isNotEmpty ? name[0].toUpperCase() : '?',
-                    style: TextStyle(
-                        color:    Colors.white,
-                        fontSize: avatarR * 0.7,
-                        fontWeight: FontWeight.bold),
-                  )
-                : null,
-          ),
+        // Avatar with frame
+        FramedAvatar(
+          avatarUrl: avatar,
+          frameUrl:  frameUrl,
+          size:      avatarR * 2,
         ),
         const SizedBox(height: 6),
 
@@ -407,9 +389,10 @@ class _RankRow extends StatelessWidget {
     final name   = isAgency
         ? item['name'] as String? ?? ''
         : item['display_name'] as String? ?? item['username'] as String? ?? '';
-    final avatar = isAgency
+    final avatar   = isAgency
         ? item['logo_url'] as String?
         : item['avatar_url'] as String?;
+    final frameUrl = isAgency ? null : item['frame_url'] as String?;
     final score  = item['score'] as int? ??
                    item['total_diamonds'] as int? ?? 0;
     final sub    = isAgency
@@ -439,20 +422,11 @@ class _RankRow extends StatelessWidget {
             ),
           ),
 
-          // Avatar
-          CircleAvatar(
-            radius:          20,
-            backgroundColor: const Color(0xFF2D1B4E),
-            backgroundImage: avatar != null && avatar.isNotEmpty
-                ? CachedNetworkImageProvider(avatar)
-                : null,
-            child: avatar == null || avatar.isEmpty
-                ? Text(
-                    name.isNotEmpty ? name[0].toUpperCase() : '?',
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: 14),
-                  )
-                : null,
+          // Avatar with frame
+          FramedAvatar(
+            avatarUrl: avatar,
+            frameUrl:  frameUrl,
+            size:      40,
           ),
           const SizedBox(width: 10),
 

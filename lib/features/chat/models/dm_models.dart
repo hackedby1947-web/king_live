@@ -4,12 +4,14 @@ class DmUser {
   final int     id;
   final String  username;
   final String? avatarUrl;
+  final String? frameUrl;
   final bool    isVerified;
 
   const DmUser({
     required this.id,
     required this.username,
     this.avatarUrl,
+    this.frameUrl,
     this.isVerified = false,
   });
 
@@ -17,6 +19,7 @@ class DmUser {
     id:         j['id']          as int,
     username:   j['username']    as String? ?? '',
     avatarUrl:  j['avatar_url']  as String?,
+    frameUrl:   j['frame_url']   as String?,
     isVerified: j['is_verified'] as bool? ?? false,
   );
 }

@@ -16,6 +16,7 @@ class CallParticipant {
   final String  userId;
   final String  username;
   final String? avatarUrl;
+  final String? frameUrl;
   final bool    isMuted;
   final bool    isCameraOff;
   final bool    wsDropped;     // WS disconnected but may still be on Agora
@@ -25,6 +26,7 @@ class CallParticipant {
     required this.userId,
     required this.username,
     this.avatarUrl,
+    this.frameUrl,
     this.isMuted      = false,
     this.isCameraOff  = false,
     this.wsDropped    = false,
@@ -36,6 +38,7 @@ class CallParticipant {
         userId:      userId,
         username:    username,
         avatarUrl:   avatarUrl,
+        frameUrl:    frameUrl,
         isMuted:     isMuted     ?? this.isMuted,
         isCameraOff: isCameraOff ?? this.isCameraOff,
         wsDropped:   wsDropped   ?? this.wsDropped,

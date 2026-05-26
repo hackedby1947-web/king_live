@@ -3,6 +3,7 @@ class RoomSeat {
   final String? userId;
   final String? username;
   final String? avatarUrl;
+  final String? frameUrl;
   final bool isMuted;
   final bool isLocked;
   final bool isSpeaking;   // NEW
@@ -14,6 +15,7 @@ class RoomSeat {
     this.userId,
     this.username,
     this.avatarUrl,
+    this.frameUrl,
     this.agoraUid,
     this.isMuted = false,
     this.isLocked = false,
@@ -28,6 +30,7 @@ class RoomSeat {
         userId:    j['user_id']?.toString(),
         username:  j['username'] as String?,
         avatarUrl: j['avatar_url'] as String?,
+        frameUrl:  j['frame_url']  as String?,
         isMuted:   j['is_muted'] as bool? ?? false,
         isLocked:  j['is_locked'] as bool? ?? false,
         agoraUid:  j['agora_uid'] as int?,
@@ -37,6 +40,7 @@ class RoomSeat {
     String? userId,
     String? username,
     String? avatarUrl,
+    String? frameUrl,
     bool? isMuted,
     bool? isLocked,
     bool? isSpeaking,
@@ -48,6 +52,7 @@ class RoomSeat {
         userId:    userId ?? this.userId,
         username:  username ?? this.username,
         avatarUrl: avatarUrl ?? this.avatarUrl,
+        frameUrl:  frameUrl  ?? this.frameUrl,
         agoraUid: agoraUid ?? this.agoraUid,
         isMuted:   isMuted ?? this.isMuted,
         isLocked:  isLocked ?? this.isLocked,

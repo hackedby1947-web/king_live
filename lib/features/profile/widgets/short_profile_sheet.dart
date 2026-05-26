@@ -1,5 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../../core/widgets/framed_avatar.dart';
 import '../../live_room/widgets/chat_overlay.dart' show getLevelStyle;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -168,31 +170,14 @@ class _ShortProfileSheetState extends State<ShortProfileSheet> {
               ),
             ),
 
-            // Avatar
+            // Avatar with frame
             Positioned(
               bottom: -36,
               left:   20,
-              child: Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                      color: const Color(0xFF0F0A1A), width: 3),
-                ),
-                child: CircleAvatar(
-                  radius:          36,
-                  backgroundColor: const Color(0xFF2D1B4E),
-                  backgroundImage: user.avatarUrl != null
-                      ? CachedNetworkImageProvider(user.avatarUrl!)
-                      : null,
-                  child: user.avatarUrl == null
-                      ? Text(
-                          user.username.isNotEmpty
-                              ? user.username[0].toUpperCase()
-                              : '?',
-                          style: const TextStyle(
-                              color: Colors.white, fontSize: 24))
-                      : null,
-                ),
+              child: FramedAvatar(
+                avatarUrl: user.avatarUrl,
+                frameUrl:  user.frameUrl,
+                size:      72,
               ),
             ),
 

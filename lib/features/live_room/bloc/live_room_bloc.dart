@@ -865,7 +865,8 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
           uid:         ev.data['agora_uid'] as int?   ?? 0,
           userId:      ev.data['user_id'].toString(),
           username:    ev.data['username'] as String? ?? '',
-          avatarUrl:   ev.data['avatar']   as String?,
+          avatarUrl:   ev.data['avatar']    as String?,
+          frameUrl:    ev.data['frame_url']  as String?,
           isCameraOff: true,
         );
         final participants = List<CallParticipant>.from(state.callParticipants);
@@ -1076,6 +1077,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
                     userId:      p['user_id']?.toString() ?? '',
                     username:    p['username']  as String? ?? '',
                     avatarUrl:   p['avatar']    as String?,
+                    frameUrl:    p['frame_url']  as String?,
                     isCameraOff: p['camera_off']      as bool? ?? true,
                     wsDropped:   p['ws_disconnected'] as bool? ?? false,
                   ))
@@ -1324,6 +1326,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       userId:    userId,
       username:  data['username']  as String?,
       avatarUrl: data['avatar']    as String?,
+      frameUrl:  data['frame_url'] as String?,
       agoraUid:  agoraUid,
     );
     emit(state.copyWith(seats: seats));

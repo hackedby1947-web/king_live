@@ -32,11 +32,11 @@ class ApiClient {
       createHttpClient: () {
         final client = HttpClient();
         // Keep connections alive for 60 seconds
-        client.idleTimeout              = const Duration(seconds: 60);
+        client.idleTimeout              = const Duration(seconds: 20);
         // Max connections per host — prevents starvation
-        client.maxConnectionsPerHost    = 6;
+        client.maxConnectionsPerHost    = 4;
         // Don't wait forever for connection
-        client.connectionTimeout        = const Duration(seconds: 6);
+        client.connectionTimeout        = const Duration(seconds: 5);
         // Allow HTTP/1.1 keep-alive
         client.autoUncompress           = true;
         return client;
@@ -52,7 +52,25 @@ class ApiClient {
           }
           handler.next(options);
         },
-        onError: (error, handler) {
+        onError: (error, handler) async {
+          // Auto-retry once on stale/dead connection errors
+          final isConnErr = error.type == DioExceptionType.connectionError
+              || error.type == DioExceptionType.connectionTimeout
+              || (error.error is SocketException);
+          final alreadyRetried = error.requestOptions.extra['_retried'] == true;
+
+          if (isConnErr && !alreadyRetried) {
+            closeIdleConnections();
+            await Future.delayed(const Duration(milliseconds: 200));
+            try {
+              final opts = error.requestOptions;
+              opts.extra['_retried'] = true;
+              final response = await _dio.fetch(opts);
+              handler.resolve(response);
+              return;
+            } catch (_) {}
+          }
+
           if (error.type == DioExceptionType.cancel) {
             handler.reject(error);
             return;
@@ -70,7 +88,7 @@ class ApiClient {
               requestOptions: error.requestOptions,
               response:       error.response,
               type:           error.type,
-              error:          code != null ? '$message|code:$code' : message,
+              error:          code != null ? '\$message|code:\$code' : message,
             ),
           );
         },

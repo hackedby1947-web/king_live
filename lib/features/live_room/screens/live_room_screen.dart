@@ -8,6 +8,7 @@ import '../../party_video/party_video_picker.dart';
 import '../../party_video/party_video_player.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter/material.dart';
+import '../../../core/widgets/framed_avatar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -148,7 +149,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<LiveRoomBloc, LiveRoomState>(
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) {
+        if (!didPop) {
+          final state = context.read<LiveRoomBloc>().state;
+          _showLeaveDialog(context, state);
+        }
+      },
+      child: BlocConsumer<LiveRoomBloc, LiveRoomState>(
       listenWhen: (p, c) =>
           p.pendingSeatRequest != c.pendingSeatRequest ||
           p.isBanned           != c.isBanned ||
@@ -455,12 +464,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
         }
       },
       builder: (ctx, state) {
-        return PopScope(
-          canPop: false,
-          onPopInvoked: (didPop) {
-            if (!didPop) _showLeaveDialog(ctx, state);
-          },
-          child: Scaffold(
+        return Scaffold(
             backgroundColor: Colors.black,
             // Keep beautiful avatar loading screen until Agora is fully joined
             // This prevents showing half-loaded UI during scroll/connect
@@ -470,9 +474,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
                         ?? state.host?['avatar_url'] as String?,
                   )
                 : _buildRoom(ctx, state),
-          ),
-        );
+          );
       },
+    ),
     );
   }
 
@@ -1201,7 +1205,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen>
   }
 
   void _showLeaveDialog(BuildContext ctx, LiveRoomState state) {
-    if (state.isHost) {
+    // Use widget.isHost — more reliable than state.isHost during back press
+    if (widget.isHost) {
       _endStream(ctx);
     } else {
       ctx.read<LiveRoomBloc>().add(LeaveRoomEvent(widget.roomId));
@@ -2343,6 +2348,7 @@ class _ViewersSheetState extends State<_ViewersSheet> {
                       final username   = v['username']   as String? ?? '';
                       final avatarUrl  = v['avatar']     as String? ??
                                          v['avatar_url'] as String?;
+                      final frameUrl   = v['frame_url']  as String?;
                       final level      = v['level']      as int? ?? 1;
                       final isMe       = id == widget.currentUserId;
                       final isFollowing = _followState[id] ?? false;
@@ -2361,20 +2367,10 @@ class _ViewersSheetState extends State<_ViewersSheet> {
                         onTap: () => ShortProfileSheet.show(context, id),
                         leading: Stack(
                           children: [
-                            CircleAvatar(
-                              radius:          20,
-                              backgroundColor: const Color(0xFF2D1B4E),
-                              backgroundImage: fixedAvatar != null
-                                  ? CachedNetworkImageProvider(fixedAvatar)
-                                  : null,
-                              child: fixedAvatar == null
-                                  ? Text(
-                                      username.isNotEmpty
-                                          ? username[0].toUpperCase()
-                                          : '?',
-                                      style: const TextStyle(
-                                          color: Colors.white))
-                                  : null,
+                            FramedAvatar(
+                              avatarUrl: fixedAvatar,
+                              frameUrl:  frameUrl,
+                              size:      40,
                             ),
                             // Level badge
                             Positioned(

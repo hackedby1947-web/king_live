@@ -26,6 +26,8 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
+  DateTime? _lastBackPress;
+
   late TabController _tabs;
   final _scroll = ScrollController();
 
@@ -89,35 +91,31 @@ class _HomeScreenState extends State<HomeScreen>
       canPop: false,
       onPopInvoked: (didPop) async {
         if (didPop) return;
-        final shouldQuit = await showDialog<bool>(
-          context: context,
-          builder: (_) => AlertDialog(
-            backgroundColor: const Color(0xFF1A0A2E),
+        final now = DateTime.now();
+        final isSecondPress = _lastBackPress != null &&
+            now.difference(_lastBackPress!) < const Duration(seconds: 2);
+        if (isSecondPress) {
+          SystemNavigator.pop();
+          return;
+        }
+        _lastBackPress = now;
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).clearSnackBars();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Press back again to exit',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white, fontSize: 14),
+            ),
+            backgroundColor: Colors.black87,
+            behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: Color(0xFF2D1B4E))),
-            title: const Text('Exit App?',
-                style: TextStyle(color: Colors.white)),
-            content: const Text('Do you want to quit King Live Pro?',
-                style: TextStyle(color: Colors.white60)),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel',
-                    style: TextStyle(color: Colors.white54)),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(context, true),
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE74C3C)),
-                child: const Text('Quit'),
-              ),
-            ],
+                borderRadius: BorderRadius.circular(24)),
+            margin: const EdgeInsets.symmetric(horizontal: 60, vertical: 20),
+            duration: const Duration(seconds: 2),
           ),
         );
-        if (shouldQuit == true && context.mounted) {
-          SystemNavigator.pop();
-        }
       },
       child: Scaffold(
       backgroundColor: const Color(0xFF0F0A1A),

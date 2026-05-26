@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../../core/widgets/framed_avatar.dart';
+import 'package:marquee/marquee.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/models/room_seat.dart';
@@ -47,6 +49,7 @@ class AudioSeatBoard extends StatelessWidget {
     final rows = (seats.length / cols).ceil();
 
     final hostAvatar = host?['avatar_url']   as String?;
+    final hostFrame  = host?['frame_url']    as String?;
     final hostName   = host?['display_name'] as String?
                     ?? host?['username']     as String? ?? 'Host';
 
@@ -57,6 +60,7 @@ class AudioSeatBoard extends StatelessWidget {
           // ── Host position ─────────────────────────────────────────────
           _HostTile(
             avatarUrl:   hostAvatar,
+            frameUrl:    hostFrame,
             displayName: hostName,
             isSpeaking:  isHostSpeaking,
             emoji:       seatEmojis[-1], // -1 = host slot
@@ -234,12 +238,14 @@ class _EmojiButtonState extends State<_EmojiButton>
 
 class _HostTile extends StatelessWidget {
   final String? avatarUrl;
+  final String? frameUrl;
   final String  displayName;
   final bool    isSpeaking;
   final String? emoji;
 
   const _HostTile({
     required this.avatarUrl,
+    this.frameUrl,
     required this.displayName,
     required this.isSpeaking,
     this.emoji,
@@ -267,25 +273,10 @@ class _HostTile extends StatelessWidget {
             if (isSpeaking)
               Positioned.fill(child: _SpeakingRing(color: const Color(0xFFFFD700))),
 
-            Container(
-              width: 72, height: 72,
-              decoration: BoxDecoration(
-                shape:  BoxShape.circle,
-                border: Border.all(
-                  color: isSpeaking
-                      ? const Color(0xFF27AE60)
-                      : const Color(0xFFFFD700),
-                  width: isSpeaking ? 3 : 2.5,
-                ),
-              ),
-              child: ClipOval(
-                child: avatarUrl != null
-                    ? CachedNetworkImage(imageUrl: avatarUrl!, fit: BoxFit.cover)
-                    : Container(
-                        color: const Color(0xFF2D1B4E),
-                        child: const Icon(Icons.person, color: Colors.white54, size: 32),
-                      ),
-              ),
+            FramedAvatar(
+              avatarUrl: avatarUrl,
+              frameUrl:  frameUrl,
+              size:      72,
             ),
 
             // Crown badge
@@ -316,16 +307,14 @@ class _HostTile extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 4),
-        Text(
-          displayName,
-          style: TextStyle(
-            color:      isSpeaking
-                ? const Color(0xFF27AE60)
-                : const Color(0xFFFFD700),
-            fontSize:   12,
-            fontWeight: FontWeight.bold,
-          ),
-          overflow: TextOverflow.ellipsis,
+        _MarqueeName(
+          text:       displayName,
+          color:      isSpeaking
+              ? const Color(0xFF27AE60)
+              : const Color(0xFFFFD700),
+          fontSize:   12,
+          fontWeight: FontWeight.bold,
+          width:      64,
         ),
         const Text('Host', style: TextStyle(color: Colors.white38, fontSize: 9)),
       ],
@@ -374,35 +363,31 @@ class _SeatTile extends StatelessWidget {
               if (isOccupied && seat.isSpeaking && !seat.isMuted)
                 Positioned.fill(child: _PulseRing()),
 
-              // Avatar
-              Container(
-                width: 56, height: 56,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isOccupied ? null : const Color(0xFF2D1B4E).withOpacity(0.6),
-                  image: isOccupied && seat.avatarUrl != null
-                      ? DecorationImage(
-                          image: NetworkImage(seat.avatarUrl!),
-                          fit:   BoxFit.cover)
-                      : null,
-                  border: Border.all(
-                    color: isOccupied && seat.isSpeaking && !seat.isMuted
-                        ? const Color(0xFF27AE60)
-                        : isMe
-                            ? const Color(0xFFFFD700)
-                            : seat.isLocked
-                                ? Colors.white24
-                                : const Color(0xFF6C3483).withOpacity(0.5),
-                    width: (isMe || (seat.isSpeaking && !seat.isMuted)) ? 2 : 1,
+              // Avatar with frame
+              if (isOccupied)
+                FramedAvatar(
+                  avatarUrl: seat.avatarUrl,
+                  frameUrl:  seat.frameUrl,
+                  size:      56,
+                )
+              else
+                Container(
+                  width: 56, height: 56,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xFF2D1B4E).withOpacity(0.6),
+                    border: Border.all(
+                      color: seat.isLocked
+                          ? Colors.white24
+                          : const Color(0xFF6C3483).withOpacity(0.5),
+                      width: 1,
+                    ),
                   ),
+                  child: Icon(
+                    seat.isLocked ? Icons.lock : Icons.add,
+                    color: seat.isLocked ? Colors.white24 : const Color(0xFF9B59B6),
+                    size: 22),
                 ),
-                child: !isOccupied
-                    ? Icon(
-                        seat.isLocked ? Icons.lock : Icons.add,
-                        color: seat.isLocked ? Colors.white24 : const Color(0xFF9B59B6),
-                        size: 22)
-                    : null,
-              ),
 
               // Mic muted
               if (isOccupied && seat.isMuted)
@@ -709,4 +694,65 @@ class _EqualizerBarsState extends State<_EqualizerBars>
       ),
     ),
   );
+}
+
+// ── Marquee name widget ───────────────────────────────────────────────────────
+// Shows scrolling text if name is too long, static if it fits
+
+class _MarqueeName extends StatelessWidget {
+  final String     text;
+  final Color      color;
+  final double     fontSize;
+  final FontWeight fontWeight;
+  final double     width;
+
+  const _MarqueeName({
+    required this.text,
+    required this.color,
+    required this.fontSize,
+    required this.fontWeight,
+    required this.width,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      color:      color,
+      fontSize:   fontSize,
+      fontWeight: fontWeight,
+    );
+
+    // Measure if text overflows the given width
+    final tp = TextPainter(
+      text:            TextSpan(text: text, style: style),
+      maxLines:        1,
+      textDirection:   TextDirection.ltr,
+    )..layout(maxWidth: double.infinity);
+
+    final overflows = tp.width > width;
+
+    return SizedBox(
+      width:  width,
+      height: fontSize + 4,
+      child: overflows
+          ? Marquee(
+              text:                  text,
+              style:                 style,
+              scrollAxis:            Axis.horizontal,
+              crossAxisAlignment:    CrossAxisAlignment.center,
+              blankSpace:            20,
+              velocity:              25,
+              pauseAfterRound:       const Duration(seconds: 1),
+              startPadding:          0,
+              accelerationDuration:  const Duration(milliseconds: 500),
+              decelerationDuration:  const Duration(milliseconds: 300),
+            )
+          : Text(
+              text,
+              style:     style,
+              textAlign: TextAlign.center,
+              maxLines:  1,
+            ),
+    );
+  }
 }

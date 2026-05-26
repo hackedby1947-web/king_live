@@ -26,6 +26,9 @@ dependencies:
   just_audio: ^0.9.40
   path_provider: ^2.1.2
 
+  #marquee
+  marquee: ^2.2.3
+
   # Real-time / WebSocket
   web_socket_channel: ^2.4.0
   stomp_dart_client: ^0.4.4
