@@ -9,6 +9,8 @@ import 'package:dexo_live/features/reels/api/reel_api.dart';
 import 'package:dexo_live/features/reels/bloc/reel_bloc.dart';
 import 'package:dexo_live/features/reels/screens/profile_reels_screen.dart';
 import 'package:flutter/material.dart';
+import '../../../features/level/screens/level_screen.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_cropper/image_cropper.dart';
@@ -144,7 +146,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ),
                             );
                           }
-                           else if (val == 'logout') {
+                           else if (val == 'privacy') {
+                            launchUrl(Uri.parse('https://luxliveapi.nebulaqueststudios.com/privacy-policy'));
+                          } else if (val == 'terms') {
+                            launchUrl(Uri.parse('https://luxliveapi.nebulaqueststudios.com/terms-conditions'));
+                          } else if (val == 'delete_account') {
+                            launchUrl(Uri.parse('https://luxliveapi.nebulaqueststudios.com/delete-account'));
+                          } else if (val == 'logout') {
                             showDialog(
                               context: ctx,
                               builder: (_) => AlertDialog(
@@ -210,12 +218,42 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ]),
                           ),
                           const PopupMenuItem(
+                            value: 'privacy',
+                            child: Row(children: [
+                              Icon(Icons.privacy_tip_outlined,
+                                  color: Color(0xFF9B59B6), size: 18),
+                              SizedBox(width: 10),
+                              Text('Privacy Policy',
+                                  style: TextStyle(color: Colors.white)),
+                            ]),
+                          ),
+                          const PopupMenuItem(
+                            value: 'terms',
+                            child: Row(children: [
+                              Icon(Icons.description_outlined,
+                                  color: Color(0xFF9B59B6), size: 18),
+                              SizedBox(width: 10),
+                              Text('Terms & Conditions',
+                                  style: TextStyle(color: Colors.white)),
+                            ]),
+                          ),
+                          const PopupMenuItem(
                             value: 'logout',
                             child: Row(children: [
                               Icon(Icons.logout,
                                   color: Color(0xFFE74C3C), size: 18),
                               SizedBox(width: 10),
                               Text('Logout',
+                                  style: TextStyle(color: Color(0xFFE74C3C))),
+                            ]),
+                          ),
+                          const PopupMenuItem(
+                            value: 'delete_account',
+                            child: Row(children: [
+                              Icon(Icons.delete_forever,
+                                  color: Color(0xFFE74C3C), size: 18),
+                              SizedBox(width: 10),
+                              Text('Delete Account',
                                   style: TextStyle(color: Color(0xFFE74C3C))),
                             ]),
                           ),
@@ -957,7 +995,7 @@ class _QuickActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = [
-      _QItem(Icons.emoji_events_rounded,  'Level',        const Color(0xFFFFD700), () {}),
+      _QItem(Icons.emoji_events_rounded,  'Level',        const Color(0xFFFFD700), () => context.push('/level')),
       _QItem(Icons.card_giftcard_rounded,  'Daily Reward', const Color(0xFF27AE60), () => context.push('/daily-reward')),
       _QItem(Icons.live_tv_rounded,        'My Lives',     const Color(0xFFE91E8C), () => context.push('/my-lives')),
       _QItem(Icons.storefront_rounded,     'Shop',         const Color(0xFF3498DB), () => context.push('/shop')),

@@ -354,7 +354,7 @@ class _CoinsTabState extends State<_CoinsTab> {
   }
 }
 
-// ── Diamonds tab ──────────────────────────────────────────────────────────────
+// ── Diamonds tab ─────────────────────────────────────────────────────────────
 
 class _DiamondsTab extends StatefulWidget {
   const _DiamondsTab();
@@ -364,186 +364,364 @@ class _DiamondsTab extends StatefulWidget {
 }
 
 class _DiamondsTabState extends State<_DiamondsTab> {
+  // Exchange rate: 100 diamonds = 82 coins
+  static const int _diamondsPerBatch = 100;
+  static const int _coinsPerBatch    = 82;
+  static const int _minExchange      = 50000;
+
+  final _amountCtrl = TextEditingController();
+  bool  _exchanging = false;
+  String? _error;
+
   @override
   void initState() {
     super.initState();
-    // Refresh user data to get latest diamond balance
     context.read<AuthBloc>().add(RefreshUserEvent());
   }
 
   @override
+  void dispose() {
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  int get _coinsPreview {
+    final d = int.tryParse(_amountCtrl.text) ?? 0;
+    if (d % _diamondsPerBatch != 0) return 0;
+    return (d ~/ _diamondsPerBatch) * _coinsPerBatch;
+  }
+
+  Future<void> _exchange(int diamondBalance) async {
+    final diamonds = int.tryParse(_amountCtrl.text) ?? 0;
+
+    if (diamonds < _minExchange) {
+      setState(() => _error = 'Minimum 50,000 diamonds required.');
+      return;
+    }
+    if (diamonds % _diamondsPerBatch != 0) {
+      setState(() => _error = 'Must be a multiple of $_diamondsPerBatch diamonds.');
+      return;
+    }
+    if (diamonds > diamondBalance) {
+      setState(() => _error = 'Insufficient diamond balance.');
+      return;
+    }
+
+    setState(() { _exchanging = true; _error = null; });
+
+    try {
+      final res = await getIt<ApiClient>().post(
+        '/exchange/diamonds',
+        data: {'diamonds': diamonds},
+      );
+      if (!mounted) return;
+
+      // Refresh user balance
+      context.read<AuthBloc>().add(RefreshUserEvent());
+      _amountCtrl.clear();
+
+      final coins = res['coins_received'] as int? ?? _coinsPreview;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('✅ Exchanged $diamonds 💎 → $coins 🪙!'),
+        backgroundColor: const Color(0xFF27AE60),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ));
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString().contains('insufficient')
+            ? 'Insufficient diamond balance.'
+            : e.toString().contains('multiple')
+                ? 'Amount must be a multiple of $_diamondsPerBatch.'
+                : 'Exchange failed. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _exchanging = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        // Balance card
-        Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF2D1B4E), Color(0xFF1A0A2E)],
-            ),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFF6C3483)),
-          ),
-          child: Column(
-            children: [
-              const Text('💎 Diamond Balance',
-                  style: TextStyle(color: Colors.white70)),
-              const SizedBox(height: 8),
-              BlocBuilder<AuthBloc, AuthState>(
-                builder: (ctx, authState) {
-                  final balance = authState is AuthAuthenticated
-                      ? authState.user.diamondBalance
-                      : 0;
-                  // Rate: 100,000 diamonds = 900 BDT ≈ \$8.18 USD
-                  final usd = (balance / 100000) * 8.18;
-                  return Column(
-                    children: [
-                      Text(
-                        _fmt(balance),
-                        style: const TextStyle(
-                          color:      Color(0xFF3498DB),
-                          fontSize:   40,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '≈ \$${usd.toStringAsFixed(2)} USD',
-                        style: const TextStyle(
-                            color: Colors.white54, fontSize: 13)),
-                      const SizedBox(height: 2),
-                      const Text(
-                        '100K diamonds = \$8.18 USD',
-                        style: TextStyle(
-                            color: Colors.white24, fontSize: 11)),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => _showWithdraw(context),
-                  child: const Text('Withdraw Diamonds'),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        const Text('How to earn Diamonds',
-            style: TextStyle(
-              color:      Colors.white,
-              fontSize:   16,
-              fontWeight: FontWeight.bold,
-            )),
-        const SizedBox(height: 12),
-        for (final item in [
-          ('🎁', 'Receive gifts',    'Viewers send gifts → you earn diamonds'),
-          ('📺', 'Go live',          'Stream regularly to earn bonus diamonds'),
-          ('👑', 'Top host bonus',   'Reach top rankings for weekly bonuses'),
-        ])
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Container(
-              padding: const EdgeInsets.all(14),
+    return BlocBuilder<AuthBloc, AuthState>(
+      builder: (ctx, authState) {
+        final balance = authState is AuthAuthenticated
+            ? authState.user.diamondBalance
+            : 0;
+        final bdt = (balance / 100000) * 900;
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+
+            // ── Balance card ──────────────────────────────────────────────
+            Container(
+              padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
-                color:        const Color(0xFF1A1035),
-                borderRadius: BorderRadius.circular(12),
-                border:       Border.all(color: const Color(0xFF2D1B4E)),
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF2D1B4E), Color(0xFF1A0A2E)],
+                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFF6C3483)),
               ),
-              child: Row(
+              child: Column(children: [
+                const Text('💎 Diamond Balance',
+                    style: TextStyle(color: Colors.white70, fontSize: 13)),
+                const SizedBox(height: 8),
+                Text(
+                  _fmt(balance),
+                  style: const TextStyle(
+                    color:      Color(0xFF3498DB),
+                    fontSize:   44,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '≈ ৳${bdt.toStringAsFixed(0)} BDT',
+                  style: const TextStyle(color: Colors.white54, fontSize: 13),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  '100K 💎 = ৳900 BDT',
+                  style: TextStyle(color: Colors.white24, fontSize: 11),
+                ),
+              ]),
+            ),
+
+            const SizedBox(height: 20),
+
+            // ── Exchange panel ─────────────────────────────────────────────
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1A0A2E),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFF2D1B4E)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(item.$1,
-                      style: const TextStyle(fontSize: 24)),
-                  const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(item.$2,
-                          style: const TextStyle(
-                            color:      Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize:   14,
-                          )),
-                      Text(item.$3,
-                          style: const TextStyle(
-                              color: Colors.white54, fontSize: 12)),
-                    ],
+                  // Header
+                  Row(children: const [
+                    Text('🔄', style: TextStyle(fontSize: 20)),
+                    SizedBox(width: 8),
+                    Text('Exchange Diamonds → Coins',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold)),
+                  ]),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Convert your earned diamonds into spendable coins.',
+                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // Rate info
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2D1B4E),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        Column(children: const [
+                          Text('100 💎', style: TextStyle(
+                              color: Color(0xFF3498DB),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16)),
+                          Text('Diamonds', style: TextStyle(
+                              color: Colors.white54, fontSize: 10)),
+                        ]),
+                        const Text('→', style: TextStyle(
+                            color: Colors.white54, fontSize: 20)),
+                        Column(children: const [
+                          Text('82 🪙', style: TextStyle(
+                              color: Color(0xFFFFD700),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16)),
+                          Text('Coins', style: TextStyle(
+                              color: Colors.white54, fontSize: 10)),
+                        ]),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // Amount input
+                  const Text('Diamonds to exchange',
+                      style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller:   _amountCtrl,
+                    keyboardType: TextInputType.number,
+                    style:        const TextStyle(color: Colors.white),
+                    onChanged:    (_) => setState(() => _error = null),
+                    decoration: InputDecoration(
+                      hintText:    'e.g. 50000 (multiples of 100)','
+                      hintStyle:   const TextStyle(color: Colors.white24),
+                      filled:      true,
+                      fillColor:   const Color(0xFF2D1B4E),
+                      border:      OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide:   BorderSide.none,
+                      ),
+                      suffixText: '💎',
+                      suffixStyle: const TextStyle(
+                          color: Color(0xFF3498DB), fontSize: 16),
+                    ),
+                  ),
+
+                  // Preview
+                  if (_amountCtrl.text.isNotEmpty && _coinsPreview > 0) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1A3A2A),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: const Color(0xFF27AE60).withOpacity(0.3)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            'You will receive: $_coinsPreview 🪙 coins',
+                            style: const TextStyle(
+                                color: Color(0xFF27AE60),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  // Error
+                  if (_error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(_error!,
+                        style: const TextStyle(
+                            color: Color(0xFFE74C3C), fontSize: 12)),
+                  ],
+
+                  const SizedBox(height: 14),
+
+                  // Quick amount buttons
+                  Wrap(
+                    spacing: 8,
+                    children: [50000, 100000, 200000, 500000, 1000000].map((amt) {
+                      return GestureDetector(
+                        onTap: () => setState(() {
+                          _amountCtrl.text = amt.toString();
+                          _error = null;
+                        }),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2D1B4E),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                                color: const Color(0xFF6C3483), width: 1),
+                          ),
+                          child: Text('$amt 💎',
+                              style: const TextStyle(
+                                  color: Colors.white70, fontSize: 12)),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+
+                  const SizedBox(height: 14),
+
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton(
+                      onPressed: _exchanging
+                          ? null
+                          : () => _exchange(balance),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF9B59B6),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: _exchanging
+                          ? const SizedBox(width: 20, height: 20,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white))
+                          : const Text('Exchange Now',
+                              style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold)),
+                    ),
                   ),
                 ],
               ),
             ),
-          ),
-      ],
-    );
-  }
 
-  void _showWithdraw(BuildContext context) {
-    String? method;
-    showModalBottomSheet(
-      context:            context,
-      backgroundColor:    const Color(0xFF1A0A2E),
-      isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(ctx).viewInsets.bottom,
-          left:   20,
-          right:  20,
-          top:    20,
-        ),
-        child: StatefulBuilder(builder: (ctx, setSt) {
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Withdraw Diamonds',
+            const SizedBox(height: 20),
+
+            // ── How to earn ────────────────────────────────────────────────
+            const Text('How to earn Diamonds',
                 style: TextStyle(
-                  color:      Colors.white,
-                  fontSize:   18,
-                  fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            for (final item in [
+              ('🎁', 'Receive gifts',
+                  'Viewers send gifts → you earn diamonds'),
+              ('📺', 'Go live 40+ mins',
+                  'Stream for 40+ minutes → earn 5,000 💎 daily bonus'),
+              ('👑', 'Top host bonus',
+                  'Reach top rankings for weekly bonuses'),
+            ])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color:        const Color(0xFF1A1035),
+                    borderRadius: BorderRadius.circular(12),
+                    border:       Border.all(color: const Color(0xFF2D1B4E)),
+                  ),
+                  child: Row(children: [
+                    Text(item.$1,
+                        style: const TextStyle(fontSize: 24)),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(item.$2,
+                              style: const TextStyle(
+                                  color:      Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize:   14)),
+                          Text(item.$3,
+                              style: const TextStyle(
+                                  color: Colors.white54, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                  ]),
                 ),
               ),
-              const SizedBox(height: 16),
-              TextField(
-                keyboardType: TextInputType.number,
-                style:        const TextStyle(color: Colors.white),
-                decoration:   const InputDecoration(
-                  labelText: 'Diamond amount (min 1000)',
-                ),
-              ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<String>(
-                value:         method,
-                dropdownColor: const Color(0xFF1A1035),
-                style:         const TextStyle(color: Colors.white),
-                decoration:    const InputDecoration(
-                  labelText: 'Payment method',
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'paypal',        child: Text('PayPal')),
-                  DropdownMenuItem(value: 'bank_transfer', child: Text('Bank Transfer')),
-                  DropdownMenuItem(value: 'crypto',        child: Text('Crypto')),
-                ],
-                onChanged: (v) => setSt(() => method = v),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Submit Request'),
-                ),
-              ),
-              const SizedBox(height: 32),
-            ],
-          );
-        }),
-      ),
+
+            const SizedBox(height: 20),
+          ],
+        );
+      },
     );
   }
 }

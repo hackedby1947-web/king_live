@@ -1,6 +1,7 @@
 import 'package:dexo_live/core/models/live_room.dart';
 import 'package:flutter/material.dart';
 import '../../features/shop/screens/shop_screen.dart';
+import '../../features/level/screens/level_screen.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 //import 'package:king_live/core/models/live_room.dart';
@@ -213,6 +214,8 @@ class AppRouter {
           );
         },
       ),
+      GoRoute(path: '/shop',  builder: (_, __) => const ShopScreen()),
+      GoRoute(path: '/level', builder: (_, __) => const LevelScreen()),
     ],
   );
 }
