@@ -31,6 +31,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<VerifyOtpEvent>(_onVerifyOtp);
     on<LogoutEvent>(_onLogout);
     on<GoogleLoginEvent>(_onGoogleLogin);
+    on<RefreshUserEvent>(_onRefreshUser);
   }
 
   Future<void> _onCheck(AuthCheckEvent e, Emitter<AuthState> emit) async {
@@ -136,6 +137,20 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       emit(AuthAuthenticated(result.user));
     } catch (ex) {
       emit(AuthError(_clean(ex)));
+    }
+  }
+
+  Future<void> _onRefreshUser(
+    RefreshUserEvent e,
+    Emitter<AuthState> emit,
+  ) async {
+    try {
+      final user = await _authApi.me();
+      if (state is AuthAuthenticated) {
+        emit(AuthAuthenticated(user));
+      }
+    } catch (_) {
+      // Silently fail — don't log out on refresh error
     }
   }
 

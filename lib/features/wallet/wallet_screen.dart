@@ -23,10 +23,16 @@ class _WalletScreenState extends State<WalletScreen>
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
+    // Always refresh balance when wallet screen opens
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AuthBloc>().add(RefreshUserEvent());
+    });
   }
 
   @override
   void dispose() {
+    // Refresh balance when leaving wallet screen so profile updates
+    context.read<AuthBloc>().add(RefreshUserEvent());
     _tabs.dispose();
     super.dispose();
   }
@@ -564,7 +570,7 @@ class _DiamondsTabState extends State<_DiamondsTab> {
                     style:        const TextStyle(color: Colors.white),
                     onChanged:    (_) => setState(() => _error = null),
                     decoration: InputDecoration(
-                      hintText:    'e.g. 50000 (multiples of 100)','
+                      hintText:    'e.g. 50000 (multiples of 100)',
                       hintStyle:   const TextStyle(color: Colors.white24),
                       filled:      true,
                       fillColor:   const Color(0xFF2D1B4E),
